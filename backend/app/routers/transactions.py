@@ -1,0 +1,183 @@
+"""Transactions: the Entries list with filters and totals, plus add, edit, delete.
+
+Rules:
+  - account_id and category_id must exist, and the category's kind must match
+    the entry type (an INCOME entry cannot use the Food category).
+  - Totals are computed over everything that matches the filters, not just the
+    returned page, so the header numbers never depend on `limit`.
+  - Saving a card from the voice panel (ai_request_id) marks that request
+    CONFIRMED (or EDITED if the user corrected it); undoing marks it UNDONE.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+from fastapi import APIRouter, Depends, Query, Response, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..db import get_db
+from ..errors import ApiError, not_found
+from ..ledger import PERIODS, _conditions, resolve_period, totals_paise
+from ..models import Account, AiRequest, Category, EntryKind, RequestOutcome, Transaction
+from ..schemas import (
+    DateRange,
+    Totals,
+    TransactionIn,
+    TransactionListOut,
+    TransactionOut,
+    paise,
+    rupees,
+)
+
+router = APIRouter(prefix="/api/transactions", tags=["transactions"])
+
+
+# --- helpers -----------------------------------------------------------------
+
+
+def _find(db: Session, transaction_id: int) -> Transaction:
+    row = db.get(Transaction, transaction_id)
+    if row is None:
+        raise not_found("Entry", transaction_id)
+    return row
+
+
+def _article(kind: str) -> str:
+    kind = kind.lower()
+    return f"an {kind}" if kind[0] in "aeiou" else f"a {kind}"
+
+
+def _validate_refs(db: Session, body: TransactionIn) -> None:
+    """The account and category must exist, and the category must fit the type."""
+    if db.get(Account, body.account_id) is None:
+        raise ApiError(422, f"Account {body.account_id} does not exist.", "unknown_account", field="account_id")
+    category = db.get(Category, body.category_id)
+    if category is None:
+        raise ApiError(422, f"Category {body.category_id} does not exist.", "unknown_category", field="category_id")
+    if category.kind != body.type:
+        raise ApiError(
+            422,
+            f"'{category.name_en}' is {_article(category.kind.value)} category and cannot be used for "
+            f"{_article(body.type.value)} entry.",
+            "category_kind_mismatch",
+            field="category_id",
+        )
+
+
+def _apply(row: Transaction, body: TransactionIn) -> None:
+    row.type = body.type
+    row.amount_paise = paise(body.amount)
+    row.account_id = body.account_id
+    row.category_id = body.category_id
+    row.date = body.date
+    row.note = body.note
+    row.source = body.source
+
+
+def _out(row: Transaction) -> TransactionOut:
+    return TransactionOut(
+        id=row.id,
+        type=row.type,
+        amount=rupees(row.amount_paise),
+        account_id=row.account_id,
+        category_id=row.category_id,
+        date=row.date,
+        note=row.note,
+        source=row.source,
+        ai_request_id=row.ai_request_id,
+        created_at=row.created_at,
+    )
+
+
+def _link_request(db: Session, row: Transaction, request_id: int | None) -> None:
+    """Close the loop with the voice request that produced this entry."""
+    if request_id is None:
+        return
+    req = db.get(AiRequest, request_id)
+    if req is None:
+        raise ApiError(422, f"AI request {request_id} does not exist.", "unknown_request", field="ai_request_id")
+    row.ai_request_id = req.id
+    req.outcome = RequestOutcome.EDITED if req.edited else RequestOutcome.CONFIRMED
+    req.transaction_id = row.id
+
+
+# --- routes ------------------------------------------------------------------
+
+
+@router.get("", response_model=TransactionListOut)
+def list_transactions(
+    period: str | None = Query(default=None, description=f"One of: {', '.join(PERIODS)}. Default month."),
+    from_date: date | None = Query(default=None, alias="from"),
+    to_date: date | None = Query(default=None, alias="to"),
+    account_id: int | None = None,
+    category_id: int | None = None,
+    type: EntryKind | None = None,  # noqa: A002 - matches the query parameter name
+    limit: int = Query(default=500, ge=1, le=1000),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+) -> TransactionListOut:
+    """Entries for the chosen range and filters, newest first, with totals."""
+    try:
+        start, end = resolve_period(period, from_date, to_date)
+    except ValueError as exc:
+        raise ApiError(422, str(exc), "validation_error", field="period") from exc
+
+    # The same WHERE clauses feed the totals (whole range) and the items (one page).
+    conditions = _conditions(start, end, account_id, category_id, type)
+    income, expense, count = totals_paise(db, start, end, account_id, category_id, type)
+
+    rows = db.scalars(
+        select(Transaction)
+        .where(*conditions)
+        .order_by(Transaction.date.desc(), Transaction.id.desc())
+        .limit(limit)
+        .offset(offset)
+    ).all()
+
+    return TransactionListOut(
+        range=DateRange(from_=start, to=end),
+        totals=Totals(income=rupees(income), expense=rupees(expense), net=rupees(income - expense)),
+        count=count,
+        items=[_out(r) for r in rows],
+    )
+
+
+@router.post("", response_model=TransactionOut, status_code=status.HTTP_201_CREATED)
+def create_transaction(body: TransactionIn, db: Session = Depends(get_db)) -> TransactionOut:
+    _validate_refs(db, body)
+    row = Transaction()
+    _apply(row, body)
+    db.add(row)
+    db.flush()  # assigns row.id, needed to link the AI request
+    _link_request(db, row, body.ai_request_id)
+    db.commit()
+    db.refresh(row)
+    return _out(row)
+
+
+@router.put("/{transaction_id}", response_model=TransactionOut)
+def update_transaction(transaction_id: int, body: TransactionIn, db: Session = Depends(get_db)) -> TransactionOut:
+    row = _find(db, transaction_id)
+    _validate_refs(db, body)
+    _apply(row, body)
+    db.commit()
+    db.refresh(row)
+    return _out(row)
+
+
+@router.delete("/{transaction_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_transaction(
+    transaction_id: int,
+    reason: str | None = Query(default=None, description='"undo" when removed from the voice panel\'s undo button'),
+    db: Session = Depends(get_db),
+) -> Response:
+    row = _find(db, transaction_id)
+    if reason == "undo" and row.ai_request_id is not None:
+        req = db.get(AiRequest, row.ai_request_id)
+        if req is not None:
+            req.outcome = RequestOutcome.UNDONE
+    db.delete(row)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
