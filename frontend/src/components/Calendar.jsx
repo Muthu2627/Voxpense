@@ -1,17 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import ChevronLeftIcon from "../assets/svgs/chevron-left.svg?react";
 import ChevronRightIcon from "../assets/svgs/chevron-right.svg?react";
-import { addDays, formatDateLong, formatMonth, fromISO, toISO, todayISO } from "../utils/date.js";
-
-const WEEKDAYS = [
-  ["S", "Sunday"],
-  ["M", "Monday"],
-  ["T", "Tuesday"],
-  ["W", "Wednesday"],
-  ["T", "Thursday"],
-  ["F", "Friday"],
-  ["S", "Saturday"],
-];
+import { addDays, formatDateLong, formatMonth, fromISO, toISO, todayISO, weekdayNames } from "../utils/date.js";
 
 // All the day cells for one month, with empty cells before the 1st so the
 // first day lands under its weekday.
@@ -33,6 +24,7 @@ function monthCells(year, month) {
 //   children   shown under the grid (hints, shortcut buttons)
 // Keys: arrows move by a day or a week, Enter or Space choose.
 export default function Calendar({ label, initial, max, onPick, dayClass = () => "", isPressed = () => false, children }) {
+  const { t } = useTranslation();
   const [focused, setFocused] = useState(initial);
   const calRef = useRef(null);
   const gridRef = useRef(null);
@@ -78,18 +70,18 @@ export default function Calendar({ label, initial, max, onPick, dayClass = () =>
   return (
     <div className="cal" ref={calRef} role="dialog" aria-label={label}>
       <div className="cal-head">
-        <button type="button" className="cal-nav" aria-label="Previous month" onClick={() => stepMonth(-1)}>
+        <button type="button" className="cal-nav" aria-label={t("calendar.prevMonth")} onClick={() => stepMonth(-1)}>
           <ChevronLeftIcon />
         </button>
         <strong aria-live="polite">{formatMonth(year, month)}</strong>
-        <button type="button" className="cal-nav" aria-label="Next month" disabled={!canGoNext} onClick={() => stepMonth(1)}>
+        <button type="button" className="cal-nav" aria-label={t("calendar.nextMonth")} disabled={!canGoNext} onClick={() => stepMonth(1)}>
           <ChevronRightIcon />
         </button>
       </div>
 
       <div className="cal-grid cal-week" aria-hidden="true">
-        {WEEKDAYS.map(([short, full]) => (
-          <span key={full}>{short}</span>
+        {weekdayNames().map(({ short, long }) => (
+          <span key={long}>{short}</span>
         ))}
       </div>
 

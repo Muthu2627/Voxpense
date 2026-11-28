@@ -1,13 +1,10 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { addDays, todayISO } from "../utils/date.js";
 import Calendar from "./Calendar.jsx";
 
 // Quick ranges offered under the calendar, counted back from today.
-const SHORTCUTS = [
-  { label: "Last 7 days", days: 7 },
-  { label: "Last 30 days", days: 30 },
-  { label: "Last 90 days", days: 90 },
-];
+const SHORTCUT_DAYS = [7, 30, 90];
 
 // A calendar for choosing a date range: the user taps the first day and then
 // the last day, and the range is applied on the second tap.
@@ -16,6 +13,7 @@ const SHORTCUTS = [
 //   onApply    called with { from, to }, always in order
 // It has no field of its own: the parent decides where it opens and when it closes.
 export default function RangeCalendar({ from, to, max, onApply }) {
+  const { t } = useTranslation();
   const [start, setStart] = useState(null); // first day tapped, while waiting for the last
 
   function apply(a, b) {
@@ -42,7 +40,7 @@ export default function RangeCalendar({ from, to, max, onApply }) {
 
   return (
     <Calendar
-      label="Choose a date range"
+      label={t("calendar.chooseRange")}
       initial={to ?? max ?? today}
       max={max}
       onPick={pick}
@@ -50,12 +48,12 @@ export default function RangeCalendar({ from, to, max, onApply }) {
       isPressed={(iso) => (start ? iso === start : Boolean(from && to) && iso >= from && iso <= to)}
     >
       <p className="cal-hint" aria-live="polite">
-        {start ? "Now tap the last day." : "Tap the first day, then the last day."}
+        {start ? t("calendar.hintLast") : t("calendar.hintFirst")}
       </p>
       <div className="cal-shortcuts">
-        {SHORTCUTS.map(({ label, days }) => (
-          <button key={label} type="button" className="chip" onClick={() => apply(addDays(today, -(days - 1)), today)}>
-            {label}
+        {SHORTCUT_DAYS.map((days) => (
+          <button key={days} type="button" className="chip" onClick={() => apply(addDays(today, -(days - 1)), today)}>
+            {t("calendar.lastDays", { count: days })}
           </button>
         ))}
       </div>

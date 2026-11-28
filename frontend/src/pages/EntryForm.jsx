@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { createTransaction, deleteTransaction, getMeta, getTransaction, updateTransaction } from "../api/index.js";
 import Alert from "../components/Alert.jsx";
@@ -9,14 +10,22 @@ import PageLoader from "../components/PageLoader.jsx";
 import Required from "../components/Required.jsx";
 import useAutoClear from "../hooks/useAutoClear.js";
 import { accountLabel } from "../utils/accounts.js";
+import { categoryName } from "../utils/categories.js";
 import { todayISO } from "../utils/date.js";
 import { accountIcon, categoryIcon } from "../utils/icons.js";
 import { cleanAmount, formatINR } from "../utils/money.js";
 
+// The two kinds of entry; their names are in the i18n files under types.<key>.
 const TYPES = [
-  { value: "EXPENSE", label: "Expense" },
-  { value: "INCOME", label: "Income" },
+  { value: "EXPENSE", key: "expense" },
+  { value: "INCOME", key: "income" },
 ];
+
+// i18n keys that depend on whether the entry is an expense or an income
+const BY_TYPE = {
+  EXPENSE: { save: "entry.saveExpense", saved: "entry.savedExpense", deleted: "entry.deletedExpense", confirm: "entry.deleteExpense" },
+  INCOME: { save: "entry.saveIncome", saved: "entry.savedIncome", deleted: "entry.deletedIncome", confirm: "entry.deleteIncome" },
+};
 
 // Add entry (/add) and edit entry (/entries/:id/edit).
 // When editing, Save and Delete go back to the page the entry was opened from
@@ -27,6 +36,7 @@ export default function EntryForm() {
   const entryId = Number(id);
   const navigate = useNavigate();
   const location = useLocation();
+  const { t } = useTranslation();
   const back = location.state?.back ?? "/entries";
 
   const [meta, setMeta] = useState(null); // { accounts, categories } once loaded
@@ -87,8 +97,7 @@ export default function EntryForm() {
   }));
   const categoryOptions = (meta?.categories ?? [])
     .filter((c) => c.type.toUpperCase() === type) // the server sends "expense" / "income"
-    .map((c) => ({ value: String(c.id), label: c.name_formatted, ...categoryIcon(c) }));
-  const typeLabel = TYPES.find((t) => t.value === type).label.toLowerCase();
+    .map((c) => ({ value: String(c.id), label: categoryName(c), ...categoryIcon(c) }));
 
   const errorList = [errors.amount, errors.account, errors.category, saveError].filter(Boolean);
 
@@ -122,9 +131,9 @@ export default function EntryForm() {
     // Check every mandatory field, so all the problems are shown together.
     const value = Number(amount);
     const found = {};
-    if (!(value > 0)) found.amount = "Enter an amount above zero.";
-    if (!accountId) found.account = "Choose an account.";
-    if (!categoryId) found.category = "Choose a category.";
+    if (!(value > 0)) found.amount = t("entry.needAmount");
+    if (!accountId) found.account = t("entry.needAccount");
+    if (!categoryId) found.category = t("entry.needCategory");
     setErrors(found);
 
     const firstWrong = found.amount ? amountRef : found.account ? accountRef : found.category ? categoryRef : null;
@@ -146,9 +155,9 @@ export default function EntryForm() {
     if (editing) {
       try {
         await updateTransaction(entryId, body);
-        navigate(back, { state: { message: `Saved ${typeLabel} of ${formatINR(value)}.` } });
+        navigate(back, { state: { message: t(BY_TYPE[type].saved, { amount: formatINR(value) }) } });
       } catch {
-        setSaveError("Couldn't save the entry. Please try again.");
+        setSaveError(t("entry.saveFailed"));
         setBusy("");
       }
       return;
@@ -156,14 +165,14 @@ export default function EntryForm() {
 
     try {
       await createTransaction({ ...body, source: "FORM" });
-      setSavedMessage(`Saved ${typeLabel} of ${formatINR(value)}.`);
+      setSavedMessage(t(BY_TYPE[type].saved, { amount: formatINR(value) }));
       // Ready for the next entry: keep the type, account and date.
       setAmount("");
       setCategoryId("");
       setNote("");
       amountRef.current?.focus();
     } catch {
-      setSaveError("Couldn't save the entry. Please try again.");
+      setSaveError(t("entry.saveFailed"));
     } finally {
       setBusy("");
     }
@@ -173,17 +182,17 @@ export default function EntryForm() {
     setBusy("delete");
     try {
       await deleteTransaction(entryId);
-      navigate(back, { state: { message: `Deleted ${typeLabel} of ${formatINR(entry.amount)}.` } });
+      navigate(back, { state: { message: t(BY_TYPE[entry.type].deleted, { amount: formatINR(entry.amount) }) } });
     } catch {
       setConfirmOpen(false);
-      setSaveError("Couldn't delete the entry. Please try again.");
+      setSaveError(t("entry.deleteFailed"));
       setBusy("");
     }
   }
 
   if (loadFailed) {
     return (
-      <Alert kind="error">Couldn't load accounts and categories. Please reload the page.</Alert>
+      <Alert kind="error">{t("entry.loadFailed")}</Alert>
     );
   }
   if (!meta) {
@@ -192,22 +201,22 @@ export default function EntryForm() {
   if (missing) {
     return (
       <div className="page">
-        <Alert kind="error">This entry doesn't exist any more.</Alert>
+        <Alert kind="error">{t("entry.missing")}</Alert>
         <Link to={back} className="btn btn-ghost">
-          Back to entries
+          {t("entry.backToEntries")}
         </Link>
       </div>
     );
   }
 
-  const categoryName = meta.categories.find((c) => String(c.id) === String(entry?.category_id))?.name_formatted;
+  const entryCategory = meta.categories.find((c) => String(c.id) === String(entry?.category_id));
 
   return (
     <form className="form" onSubmit={handleSubmit} noValidate>
-      <div className="seg" role="group" aria-label="Entry type">
-        {TYPES.map((t) => (
-          <button key={t.value} type="button" aria-pressed={type === t.value} onClick={() => changeType(t.value)}>
-            {t.label}
+      <div className="seg" role="group" aria-label={t("types.entryType")}>
+        {TYPES.map(({ value, key }) => (
+          <button key={value} type="button" aria-pressed={type === value} onClick={() => changeType(value)}>
+            {t(`types.${key}`)}
           </button>
         ))}
       </div>
@@ -229,7 +238,7 @@ export default function EntryForm() {
 
       <div className="field">
         <label htmlFor="f-amount">
-          Amount <Required />
+          {t("entry.amount")} <Required />
         </label>
         <div className={`amount-in amount-${type.toLowerCase()}${errors.amount ? " invalid" : ""}`}>
           <span aria-hidden="true">₹</span>
@@ -253,7 +262,7 @@ export default function EntryForm() {
       <div className="form-grid">
         <div className="field">
           <label id="f-account-label" htmlFor="f-account">
-            Account <Required />
+            {t("entry.account")} <Required />
           </label>
           <Dropdown
             id="f-account"
@@ -267,13 +276,13 @@ export default function EntryForm() {
             required
             invalid={Boolean(errors.account)}
             options={accountOptions}
-            placeholder="Choose an account"
+            placeholder={t("entry.chooseAccount")}
           />
         </div>
 
         <div className="field">
           <label id="f-category-label" htmlFor="f-category">
-            Category <Required />
+            {t("entry.category")} <Required />
           </label>
           <Dropdown
             id="f-category"
@@ -287,20 +296,20 @@ export default function EntryForm() {
             required
             invalid={Boolean(errors.category)}
             options={categoryOptions}
-            placeholder="Choose a category"
+            placeholder={t("entry.chooseCategory")}
           />
         </div>
 
         <div className="field">
           <label id="f-date-label" htmlFor="f-date">
-            Date <Required />
+            {t("entry.date")} <Required />
           </label>
           <DatePicker id="f-date" labelId="f-date-label" value={date} onChange={setDate} max={todayISO()} />
         </div>
 
         <div className="field">
           <label htmlFor="f-note">
-            Note <small>(optional)</small>
+            {t("entry.note")} <small>({t("common.optional")})</small>
           </label>
           <input
             id="f-note"
@@ -313,30 +322,35 @@ export default function EntryForm() {
       </div>
 
       <button type="submit" className="btn btn-primary" disabled={Boolean(busy)}>
-        {busy === "save" ? "Saving…" : editing ? "Save changes" : `Save ${typeLabel}`}
+        {busy === "save" ? t("common.saving") : editing ? t("common.saveChanges") : t(BY_TYPE[type].save)}
       </button>
 
       {editing && (
         <>
           <div className="btn-row">
             <Link to={back} className="btn btn-ghost">
-              Cancel
+              {t("common.cancel")}
             </Link>
             <button type="button" className="btn btn-danger" disabled={Boolean(busy)} onClick={() => setConfirmOpen(true)}>
-              Delete
+              {t("common.delete")}
             </button>
           </div>
 
           <ConfirmDialog
             open={confirmOpen}
-            title="Delete this entry?"
+            title={t("entry.deleteTitle")}
             busy={busy === "delete"}
             onConfirm={handleDelete}
             onCancel={() => setConfirmOpen(false)}
           >
-            Are you sure you want to delete this {entry.type === "INCOME" ? "income" : "expense"} of{" "}
-            <strong>{formatINR(entry.amount)}</strong>
-            {categoryName ? ` (${categoryName})` : ""}? This can't be undone.
+            <Trans
+              i18nKey={BY_TYPE[entry.type].confirm}
+              values={{
+                amount: formatINR(entry.amount),
+                category: entryCategory ? ` (${categoryName(entryCategory)})` : "",
+              }}
+              components={{ b: <strong /> }}
+            />
           </ConfirmDialog>
         </>
       )}
