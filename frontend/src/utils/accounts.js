@@ -26,9 +26,17 @@ export function isOwedType(type) {
   return Boolean(byValue[type]?.owed);
 }
 
+// An account's name, exactly as the user typed it (any language).
+export function accountName(account) {
+  return account?.name ?? "";
+}
+
 // "Canara Bank · Bank"; just "Cash" when the name and the type are the same
 // (the name the user typed is kept as typed; the type is in the app language)
-export function accountLabel({ name, type }) {
+
+export function accountLabel(account) {
+  const { type } = account;
+  const name = accountName(account);
   const typeName = accountTypeName(type);
   const sameAsType = [typeName, byValue[type]?.label].includes(name);
   return sameAsType ? name : `${name} · ${typeName}`;

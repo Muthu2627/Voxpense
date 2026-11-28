@@ -10,6 +10,7 @@ import PageLoader from "../components/PageLoader.jsx";
 import Required from "../components/Required.jsx";
 import useAutoClear from "../hooks/useAutoClear.js";
 import { accountLabel } from "../utils/accounts.js";
+import { errorMessage } from "../utils/errors.js";
 import { categoryName } from "../utils/categories.js";
 import { todayISO } from "../utils/date.js";
 import { accountIcon, categoryIcon } from "../utils/icons.js";
@@ -63,8 +64,14 @@ export default function EntryForm() {
 
   useEffect(() => {
     let cancelled = false;
-    // a new entry starts with no account chosen: the user picks one themselves
-    const loadEntry = editing ? getTransaction(entryId) : Promise.resolve(null);
+    // A new entry starts with no account chosen: the user picks one themselves.
+    // An entry opened from a list arrives with it; after a reload it is fetched.
+    const passed = location.state?.entry;
+    const loadEntry = !editing
+      ? Promise.resolve(null)
+      : passed?.id === entryId
+        ? Promise.resolve(passed)
+        : getTransaction(entryId);
     Promise.all([getMeta(), loadEntry.catch((error) => (error.status === 404 ? "missing" : Promise.reject(error)))])
       .then(([data, found]) => {
         if (cancelled) return;
@@ -84,6 +91,8 @@ export default function EntryForm() {
     return () => {
       cancelled = true;
     };
+    // location.state is read once, when the form opens
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing, entryId]);
 
   // the success message removes itself after a few seconds
@@ -96,7 +105,7 @@ export default function EntryForm() {
     ...accountIcon(a),
   }));
   const categoryOptions = (meta?.categories ?? [])
-    .filter((c) => c.type.toUpperCase() === type) // the server sends "expense" / "income"
+    .filter((c) => c.kind === type)
     .map((c) => ({ value: String(c.id), label: categoryName(c), ...categoryIcon(c) }));
 
   const errorList = [errors.amount, errors.account, errors.category, saveError].filter(Boolean);
@@ -142,6 +151,7 @@ export default function EntryForm() {
       return;
     }
 
+    // PUT needs the full object: an edited entry keeps how it was first added
     const body = {
       type,
       amount: value,
@@ -149,6 +159,7 @@ export default function EntryForm() {
       account_id: Number(accountId),
       category_id: Number(categoryId),
       note: note.trim(),
+      source: entry?.source ?? "FORM",
     };
 
     setBusy("save");
@@ -156,25 +167,43 @@ export default function EntryForm() {
       try {
         await updateTransaction(entryId, body);
         navigate(back, { state: { message: t(BY_TYPE[type].saved, { amount: formatINR(value) }) } });
-      } catch {
-        setSaveError(t("entry.saveFailed"));
+      } catch (error) {
+        showSaveError(error);
         setBusy("");
       }
       return;
     }
 
     try {
-      await createTransaction({ ...body, source: "FORM" });
+      await createTransaction(body);
       setSavedMessage(t(BY_TYPE[type].saved, { amount: formatINR(value) }));
       // Ready for the next entry: keep the type, account and date.
       setAmount("");
       setCategoryId("");
       setNote("");
       amountRef.current?.focus();
-    } catch {
-      setSaveError(t("entry.saveFailed"));
+    } catch (error) {
+      showSaveError(error);
     } finally {
       setBusy("");
+    }
+  }
+
+  // A field the server rejected is marked like a missing one; anything else
+  // shows as one message.
+  function showSaveError(error) {
+    const FIELD_ERRORS = {
+      amount: ["amount", "entry.needAmount", amountRef],
+      account_id: ["account", "entry.needAccount", accountRef],
+      category_id: ["category", "entry.needCategory", categoryRef],
+    };
+    const fieldError = FIELD_ERRORS[error.field];
+    if (fieldError) {
+      const [field, key, ref] = fieldError;
+      setErrors({ [field]: t(key) });
+      ref.current?.focus();
+    } else {
+      setSaveError(error.code === "not_found" ? t("entry.missing") : errorMessage(error, "entry.saveFailed"));
     }
   }
 
@@ -183,9 +212,9 @@ export default function EntryForm() {
     try {
       await deleteTransaction(entryId);
       navigate(back, { state: { message: t(BY_TYPE[entry.type].deleted, { amount: formatINR(entry.amount) }) } });
-    } catch {
+    } catch (error) {
       setConfirmOpen(false);
-      setSaveError(t("entry.deleteFailed"));
+      setSaveError(error.code === "not_found" ? t("entry.missing") : errorMessage(error, "entry.deleteFailed"));
       setBusy("");
     }
   }
@@ -207,6 +236,21 @@ export default function EntryForm() {
         </Link>
       </div>
     );
+  }
+
+  // A book started empty has nothing to pick from yet.
+  if (!editing && meta.accounts.length === 0) {
+    return (
+      <div className="page">
+        <p className="callout">{t("entry.needAccountFirst")}</p>
+        <Link to="/accounts/new" className="btn btn-primary">
+          {t("accounts.addAccount")}
+        </Link>
+      </div>
+    );
+  }
+  if (!editing && meta.categories.length === 0) {
+    return <p className="callout">{t("entry.noCategories")}</p>;
   }
 
   const entryCategory = meta.categories.find((c) => String(c.id) === String(entry?.category_id));

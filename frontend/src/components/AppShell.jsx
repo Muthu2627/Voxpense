@@ -1,11 +1,15 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { matchPath, NavLink, Outlet, useLocation } from "react-router-dom";
 import { ROUTES, SETTINGS, SIDE_NAV, SPEAK, SUB_ROUTES, TAB_BAR } from "../routes.jsx";
+import SampleDataPrompt from "./SampleDataPrompt.jsx";
 
 // The frame around every screen. CSS decides which navigation shows:
 // under 900px a top bar + bottom tab bar, from 900px a left sidebar.
 export default function AppShell() {
   const { t } = useTranslation();
+  // bumped after sample data is loaded, so the open screen fetches again
+  const [dataVersion, setDataVersion] = useState(0);
   const { pathname } = useLocation();
   const current = [...ROUTES, ...SUB_ROUTES].find((r) => matchPath(r.path, pathname));
 
@@ -42,7 +46,7 @@ export default function AppShell() {
         </header>
 
         <main>
-          <Outlet />
+          <Outlet key={dataVersion} />
         </main>
       </div>
 
@@ -65,6 +69,8 @@ export default function AppShell() {
           )
         )}
       </nav>
+
+      <SampleDataPrompt onLoaded={() => setDataVersion((v) => v + 1)} />
     </div>
   );
 }

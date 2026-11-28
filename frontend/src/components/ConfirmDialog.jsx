@@ -16,6 +16,8 @@ export default function ConfirmDialog({
   busyLabel,
   cancelLabel,
   busy = false,
+  tone = "danger", // "danger" (red, for deleting) or "primary" (blue)
+  error = "", // shown above the buttons when the action failed
   onConfirm,
   onCancel,
 }) {
@@ -51,11 +53,16 @@ export default function ConfirmDialog({
       <div className="modal-body">
         <h2 id="confirm-title">{title}</h2>
         <p id="confirm-text">{children}</p>
+        {error && (
+          <p className="err" role="alert">
+            {error}
+          </p>
+        )}
         <div className="btn-row">
           <button type="button" className="btn btn-ghost" disabled={busy} onClick={cancel}>
             {cancelLabel ?? t("common.cancel")}
           </button>
-          <button type="button" className="btn btn-danger-solid" disabled={busy} onClick={onConfirm}>
+          <button type="button" className={tone === "primary" ? "btn btn-primary" : "btn btn-danger-solid"} disabled={busy} onClick={onConfirm}>
             {busy ? (busyLabel ?? t("common.deleting")) : (confirmLabel ?? t("common.delete"))}
           </button>
         </div>

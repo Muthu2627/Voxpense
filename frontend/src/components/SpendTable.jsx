@@ -7,17 +7,17 @@ function formatShare(share) {
 }
 
 // Spending split into rows (by category or by account): amount, share of the
-// total with a small bar, and a total row. The totals are worked out here from
-// the amounts the server sent; nothing is estimated.
-//   rows  [{ key, name, amount, Icon, color }], largest first
-export default function SpendTable({ id, title, nameHeading, rows }) {
+// total with a small bar, and a total row. Amounts, shares and the total come
+// from the server; nothing is worked out here.
+//   rows   [{ key, name, amount, share, Icon, color }], largest first; share is a percent
+//   total  the total row (the period's expense)
+export default function SpendTable({ id, title, nameHeading, rows, total }) {
   const { t } = useTranslation();
-  const total = rows.reduce((sum, r) => sum + r.amount, 0);
 
   return (
     <section className="section" aria-labelledby={id}>
       <h2 id={id}>{title}</h2>
-      {total === 0 ? (
+      {rows.length === 0 ? (
         <p className="empty">{t("home.noSpending")}</p>
       ) : (
         <div className="tbl-wrap">
@@ -34,8 +34,7 @@ export default function SpendTable({ id, title, nameHeading, rows }) {
               </tr>
             </thead>
             <tbody>
-              {rows.map(({ key, name, amount, Icon, color }) => {
-                const share = (amount / total) * 100;
+              {rows.map(({ key, name, amount, share, Icon, color }) => {
                 return (
                   <tr key={key}>
                     <th scope="row">

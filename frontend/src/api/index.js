@@ -1,184 +1,144 @@
-// Dummy API. Screens import from this file only, so when the server is ready
-// each function body is replaced with the real call and no screen changes:
+// The server API (see the "Voxpense API reference" shared by the server team).
+// Screens import from this file only. Every call goes to /api/...; in
+// development Vite forwards it to the backend (vite.config.js).
 //
-//   getMeta()               ->  GET    /api/meta
-//   getTransactions(f)      ->  GET    /api/transactions?from&to&type&account_id&category_id&limit
-//   getSummary(period)      ->  GET    /api/summary?period
-//   getTransaction(id)      ->  GET    /api/transactions/{id}
-//   createTransaction(b)    ->  POST   /api/transactions
-//   updateTransaction(id,b) ->  PUT    /api/transactions/{id}
-//   deleteTransaction(id)   ->  DELETE /api/transactions/{id}
-//   getAccounts()           ->  GET    /api/accounts
-//   createAccount(b)        ->  POST   /api/accounts
-//   updateAccount(id, b)    ->  PUT    /api/accounts/{id}
-//   deleteAccount(id)       ->  DELETE /api/accounts/{id}
-//
-// Request and response shapes follow docs/Voxpense_Planning_Notes.md.
-import { periodRange } from "../utils/date.js";
-import { accounts, categories, transactions } from "./mockData.js";
+// Money is in rupees, dates are "YYYY-MM-DD". Card and loan accounts hold
+// money owed: their opening and balance come back negative with is_owed true.
+// Gaps found while wiring this up are listed in frontend/API_REQUESTS.md.
 
-const DELAY_MS = 400; // pretend network time, so loading states are visible
-
-/** A failed call. `status` is the HTTP status the server would send; `data` holds any extra details. */
+/**
+ * A failed call, with the server's error shape:
+ *   status  HTTP status (404, 409, 422, ...)
+ *   code    stable identifier to switch on ("duplicate_name", "account_in_use", ...)
+ *   field   the input that caused it, when there is one
+ *   data    the whole error body (extra keys such as entry_count)
+ * `message` is the server's `detail` sentence. status 0 means the server could not be reached.
+ */
 export class ApiError extends Error {
-  constructor(status, message, data = {}) {
-    super(message);
+  constructor(status, body = {}) {
+    super(body.detail || `Request failed (${status})`);
     this.status = status;
-    this.data = data;
+    this.code = body.code ?? null;
+    this.field = body.field ?? null;
+    this.data = body;
   }
 }
 
-function respond(data) {
-  // structuredClone: callers get a copy, as they would from a real JSON response
-  return new Promise((resolve) => setTimeout(() => resolve(structuredClone(data)), DELAY_MS));
-}
-
-function fail(status, message, data) {
-  return new Promise((_, reject) => setTimeout(() => reject(new ApiError(status, message, data)), DELAY_MS));
-}
-
-// The server works out each balance: opening balance, plus income, minus expenses.
-function withBalance(account) {
-  const moved = transactions
-    .filter((t) => t.account_id === account.id)
-    .reduce((sum, t) => sum + (t.type === "INCOME" ? t.amount : -t.amount), 0);
-  return { ...account, balance: account.opening_balance + moved };
-}
-
-function nameTaken(name, exceptId) {
-  const wanted = name.trim().toLowerCase();
-  return accounts.some((a) => a.id !== exceptId && a.name.trim().toLowerCase() === wanted);
-}
-
-// Only one account can be the default.
-function clearOtherDefaults(keepId) {
-  accounts.forEach((a) => {
-    if (a.id !== keepId) a.is_default = false;
+async function request(method, path, { query, body } = {}) {
+  const params = new URLSearchParams();
+  Object.entries(query ?? {}).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== "") params.set(key, value);
   });
+  const url = `/api${path}${params.size ? `?${params}` : ""}`;
+
+  let response;
+  try {
+    response = await fetch(url, {
+      method,
+      headers: body ? { "Content-Type": "application/json" } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new ApiError(0, { detail: "The server could not be reached.", code: "network_error" });
+  }
+
+  if (response.status === 204) return null;
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new ApiError(response.status, data);
+  return data;
 }
 
-/** GET /api/meta — the book's accounts and categories. */
+// ---------- meta ----------
+
+/** GET /api/meta — accounts (with balances) and categories; call on load. */
 export function getMeta() {
-  return respond({ accounts: accounts.map(withBalance), categories });
+  return request("GET", "/meta");
 }
 
-/**
- * POST /api/transactions — save one entry.
- * body: { type: "EXPENSE" | "INCOME", amount, date: "YYYY-MM-DD", account_id, category_id, note, source: "FORM" }
- * Returns the saved entry with its new id.
- */
-export function createTransaction(body) {
-  const saved = { id: Math.max(0, ...transactions.map((t) => t.id)) + 1, ...body };
-  transactions.push(saved);
-  return respond(saved);
-}
+// ---------- accounts ----------
 
-/**
- * GET /api/transactions — entries matching the filters, newest first.
- * filters (all optional): { from, to: "YYYY-MM-DD", type: "EXPENSE" | "INCOME", account_id, category_id, limit }
- * limit keeps only the newest that many entries.
- */
-export function getTransactions({ from, to, type, account_id, category_id, limit } = {}) {
-  const rows = transactions
-    .filter(
-      (t) =>
-        (!from || t.date >= from) &&
-        (!to || t.date <= to) &&
-        (!type || t.type === type) &&
-        (!account_id || t.account_id === account_id) &&
-        (!category_id || t.category_id === category_id)
-    )
-    .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
-  return respond(limit ? rows.slice(0, limit) : rows);
-}
-
-/**
- * GET /api/summary?period — totals for the Home screen, worked out on the server.
- * period: "today" | "week" | "month"
- * Returns { from, to, spent, income, by_category: [{ category_id, amount }], by_account: [{ account_id, amount }] };
- * the two lists hold spending only, largest first.
- */
-export function getSummary(period) {
-  const { from, to } = periodRange(period);
-  const rows = transactions.filter((t) => t.date >= from && t.date <= to);
-  const expenses = rows.filter((t) => t.type === "EXPENSE");
-  const total = (list) => list.reduce((sum, t) => sum + t.amount, 0);
-  const groupBy = (key) =>
-    [...new Set(expenses.map((t) => t[key]))]
-      .map((id) => ({ [key]: id, amount: total(expenses.filter((t) => t[key] === id)) }))
-      .sort((a, b) => b.amount - a.amount);
-  return respond({
-    from,
-    to,
-    spent: total(expenses),
-    income: total(rows.filter((t) => t.type === "INCOME")),
-    by_category: groupBy("category_id"),
-    by_account: groupBy("account_id"),
-  });
-}
-
-/** GET /api/transactions/{id} — one entry. Fails with 404 when it doesn't exist. */
-export function getTransaction(id) {
-  const entry = transactions.find((t) => t.id === id);
-  return entry ? respond(entry) : fail(404, "This entry no longer exists.");
-}
-
-/** PUT /api/transactions/{id} — change an entry. Same body as createTransaction. */
-export function updateTransaction(id, body) {
-  const entry = transactions.find((t) => t.id === id);
-  if (!entry) return fail(404, "This entry no longer exists.");
-  Object.assign(entry, body);
-  return respond(entry);
-}
-
-/** DELETE /api/transactions/{id} — remove an entry. */
-export function deleteTransaction(id) {
-  const index = transactions.findIndex((t) => t.id === id);
-  if (index < 0) return fail(404, "This entry no longer exists.");
-  transactions.splice(index, 1);
-  return respond({ id });
-}
-
-/** GET /api/accounts — every account, each with its balance today. */
+/** GET /api/accounts — every account with today's balance. */
 export function getAccounts() {
-  return respond(accounts.map(withBalance));
+  return request("GET", "/accounts");
 }
 
 /**
- * POST /api/accounts — add an account.
- * body: { name, type, opening_balance, is_default }
- * opening_balance is negative for money owed (credit cards).
- * Fails with 409 when the name is already used.
+ * POST /api/accounts
+ * body: { name, type, opening?, is_default?, bill_day?, due_day?, autopay? }
+ * opening is always positive; for cards and loans it is the amount owed.
+ * Errors: 409 duplicate_name, 422 validation_error.
  */
 export function createAccount(body) {
-  if (nameTaken(body.name)) return fail(409, "An account with this name already exists.");
-  const saved = { id: Math.max(0, ...accounts.map((a) => a.id)) + 1, ...body };
-  accounts.push(saved);
-  if (saved.is_default) clearOtherDefaults(saved.id);
-  return respond(withBalance(saved));
+  return request("POST", "/accounts", { body });
 }
 
-/** PUT /api/accounts/{id} — change an account. Same body and errors as createAccount. */
+/** PUT /api/accounts/{id} — same full body as createAccount. Also 409 default_required. */
 export function updateAccount(id, body) {
-  const account = accounts.find((a) => a.id === id);
-  if (!account) return fail(404, "This account no longer exists.");
-  if (nameTaken(body.name, id)) return fail(409, "An account with this name already exists.");
-  Object.assign(account, body);
-  if (account.is_default) clearOtherDefaults(id);
-  return respond(withBalance(account));
+  return request("PUT", `/accounts/${id}`, { body });
+}
+
+/** DELETE /api/accounts/{id}. Errors: 409 account_in_use (entry_count), 409 last_account. */
+export function deleteAccount(id) {
+  return request("DELETE", `/accounts/${id}`);
+}
+
+// ---------- transactions ----------
+
+/**
+ * GET /api/transactions — list with filters and totals.
+ * filters: { period, from, to, account_id, category_id, type, limit, offset }
+ *   period: today | yesterday | week | prevWeek | month | lastMonth | all | custom
+ * Returns { range: { from, to }, totals: { income, expense, net }, count, items }.
+ */
+export function getTransactions(filters = {}) {
+  return request("GET", "/transactions", { query: filters });
 }
 
 /**
- * DELETE /api/accounts/{id} — remove an account.
- * Fails with 409 when entries still use it; data.entry_count says how many.
+ * One transaction. The server has no GET /api/transactions/{id} yet
+ * (see API_REQUESTS.md), so it is looked up in the full list.
+ * Fails with a 404 ApiError when it doesn't exist.
  */
-export function deleteAccount(id) {
-  const index = accounts.findIndex((a) => a.id === id);
-  if (index < 0) return fail(404, "This account no longer exists.");
-  const entryCount = transactions.filter((t) => t.account_id === id).length;
-  if (entryCount > 0) {
-    return fail(409, "Entries still use this account.", { entry_count: entryCount });
-  }
-  accounts.splice(index, 1);
-  return respond({ id });
+export async function getTransaction(id) {
+  const { items } = await getTransactions({ period: "all", limit: 1000 });
+  const found = items.find((t) => t.id === id);
+  if (!found) throw new ApiError(404, { detail: "Not found", code: "not_found" });
+  return found;
+}
+
+/**
+ * POST /api/transactions
+ * body: { type, amount, account_id, category_id, date, note?, source? }
+ * Errors: 422 validation_error, unknown_account, unknown_category, category_kind_mismatch.
+ */
+export function createTransaction(body) {
+  return request("POST", "/transactions", { body });
+}
+
+/** PUT /api/transactions/{id} — same full body as createTransaction. */
+export function updateTransaction(id, body) {
+  return request("PUT", `/transactions/${id}`, { body });
+}
+
+/** DELETE /api/transactions/{id} */
+export function deleteTransaction(id) {
+  return request("DELETE", `/transactions/${id}`);
+}
+
+// ---------- home ----------
+
+/**
+ * GET /api/summary?period — everything the Home screen shows.
+ * Returns { range, income, expense, left, by_category: [{ id, amount, share }],
+ *           by_account: [{ id, amount, share }], balances, recent }.
+ */
+export function getSummary(period) {
+  return request("GET", "/summary", { query: { period } });
+}
+
+// ---------- admin ----------
+
+/** POST /api/admin/reset — replace everything with the sample book. 403 reset_disabled on production. */
+export function loadSampleData() {
+  return request("POST", "/admin/reset");
 }

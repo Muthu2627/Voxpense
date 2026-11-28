@@ -7,7 +7,8 @@ import ConfirmDialog from "../components/ConfirmDialog.jsx";
 import Dropdown from "../components/Dropdown.jsx";
 import PageLoader from "../components/PageLoader.jsx";
 import Required from "../components/Required.jsx";
-import { ACCOUNT_TYPES, accountTypeName, isOwedType } from "../utils/accounts.js";
+import { ACCOUNT_TYPES, accountName, accountTypeName, isOwedType } from "../utils/accounts.js";
+import { errorMessage } from "../utils/errors.js";
 import { accountIcon } from "../utils/icons.js";
 import { cleanAmount, formatINR } from "../utils/money.js";
 
@@ -46,6 +47,7 @@ export default function AccountForm() {
 
   const account = editing ? accounts?.find((a) => a.id === accountId) : undefined;
   const owed = isOwedType(type);
+  const defaultLocked = Boolean(account?.is_default);
 
   useEffect(() => {
     let cancelled = false;
@@ -57,8 +59,8 @@ export default function AccountForm() {
         if (editing && current) {
           setName(current.name);
           setType(current.type);
-          // money owed is stored as a negative number but typed as a plain one
-          setAmount(String(isOwedType(current.type) ? Math.abs(current.opening_balance) : current.opening_balance));
+          // money owed comes back negative but is typed, and sent, as a plain number
+          setAmount(String(Math.abs(current.opening)));
           setIsDefault(current.is_default);
         }
       })
@@ -87,8 +89,6 @@ export default function AccountForm() {
   function changeType(next) {
     setType(next);
     clearError("type");
-    // an amount owed can't be negative, so drop a minus sign typed earlier
-    if (isOwedType(next)) setAmount((current) => current.replace("-", ""));
   }
 
   async function handleSubmit(event) {
@@ -110,12 +110,16 @@ export default function AccountForm() {
       return;
     }
 
-    const value = Number(amount) || 0; // an empty box means zero
+    // PUT needs the full object, so fields the form doesn't show (credit
+    // card dates) are sent back as they were.
     const body = {
       name: trimmed,
       type,
-      opening_balance: owed ? -Math.abs(value) : value,
+      opening: Number(amount) || 0, // always positive; an empty box means zero
       is_default: isDefault,
+      bill_day: account?.bill_day ?? null,
+      due_day: account?.due_day ?? null,
+      autopay: account?.autopay ?? false,
     };
 
     setBusy("save");
@@ -124,9 +128,12 @@ export default function AccountForm() {
       else await createAccount(body);
       navigate("/accounts", { state: { message: t(editing ? "accounts.saved" : "accounts.added", { name: trimmed }) } });
     } catch (error) {
-      setSaveError(
-        t(error.status === 409 ? "accountForm.nameTaken" : error.status === 404 ? "accountForm.missing" : "accountForm.saveFailed")
-      );
+      if (error.code === "duplicate_name") {
+        setErrors({ name: t("accountForm.nameTaken") });
+        nameRef.current?.focus();
+      } else {
+        setSaveError(error.code === "not_found" ? t("accountForm.missing") : errorMessage(error, "accountForm.saveFailed"));
+      }
       setBusy("");
     }
   }
@@ -145,16 +152,9 @@ export default function AccountForm() {
     setBusy("delete");
     try {
       await deleteAccount(accountId);
-      navigate("/accounts", { state: { message: t("accounts.deleted", { name: account.name }) } });
+      navigate("/accounts", { state: { message: t("accounts.deleted", { name: accountName(account) }) } });
     } catch (error) {
-      const count = error.data?.entry_count;
-      setSaveError(
-        count
-          ? count === 1
-            ? t("accountForm.inUseOne")
-            : t("accountForm.inUseMany", { count })
-          : t("accountForm.deleteFailed")
-      );
+      setSaveError(errorMessage(error, "accountForm.deleteFailed"));
       setConfirmOpen(false);
       setBusy("");
     }
@@ -199,7 +199,7 @@ export default function AccountForm() {
 
       {editing && (
         <p className="callout">
-          {isOwedType(account.type)
+          {account.is_owed
             ? t("accountForm.owedToday", { amount: formatINR(Math.max(0, -account.balance)) })
             : t("accountForm.balanceToday", { amount: formatINR(account.balance) })}
         </p>
@@ -214,7 +214,7 @@ export default function AccountForm() {
             id="a-name"
             ref={nameRef}
             className={errors.name ? "text-in invalid" : "text-in"}
-            maxLength={40}
+            maxLength={60}
             autoComplete="off"
             aria-required="true"
             aria-invalid={Boolean(errors.name)}
@@ -255,7 +255,7 @@ export default function AccountForm() {
             placeholder="0"
             aria-describedby="a-amount-hint"
             value={amount}
-            onChange={(e) => setAmount(cleanAmount(e.target.value, { allowNegative: !owed }))}
+            onChange={(e) => setAmount(cleanAmount(e.target.value))}
           />
         </div>
         <small id="a-amount-hint">
@@ -279,9 +279,22 @@ export default function AccountForm() {
       )}
 
       <label className="check">
-        <input type="checkbox" checked={isDefault} onChange={(e) => setIsDefault(e.target.checked)} />
+        <input
+          type="checkbox"
+          checked={isDefault}
+          // the server needs one default account: it can only be moved by
+          // making another account the default, not switched off here
+          disabled={defaultLocked}
+          aria-describedby={defaultLocked ? "a-default-hint" : undefined}
+          onChange={(e) => setIsDefault(e.target.checked)}
+        />
         {t("accountForm.useDefault")}
       </label>
+      {defaultLocked && (
+        <small id="a-default-hint" className="muted small">
+          {t("accountForm.defaultLocked")}
+        </small>
+      )}
 
       <button type="submit" className="btn btn-primary" disabled={Boolean(busy)}>
         {busy === "save" ? t("common.saving") : editing ? t("common.saveChanges") : t("accounts.addAccount")}
