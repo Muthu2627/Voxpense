@@ -1210,3 +1210,216 @@ a.acc-row:hover { background: var(--sunk); }
 .card .seg { flex-wrap: wrap; }
 
 .card .seg button { flex: 1 1 90px; }
+
+/* ---------- home ---------- */
+.home {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+/* the part of Home that follows the Today / This week / This month switch */
+.period-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+}
+
+.period-head {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.period-head h2,
+.section-head h2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.period-head h2 small,
+.section-head h2 small {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.period-panel .page-loader { min-height: 260px; }
+
+.period-grid,
+.home-lower {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+
+/* from 900px: two columns inside the panel and below it */
+@media (min-width: 900px) {
+  .period-head {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .period-head .seg {
+    flex: 0 1 420px;
+  }
+
+  .period-grid,
+  .home-lower { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
+
+/* big "Tap and speak" button at the top */
+.say-cta {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 72px;
+  padding: 12px 16px;
+  border: 2px solid var(--accent);
+  border-radius: 18px;
+  background: var(--accent-soft);
+}
+
+.say-cta .mic {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.say-cta .mic svg {
+  width: 26px;
+  height: 26px;
+}
+
+.say-cta strong {
+  display: block;
+  font-size: 1.0625rem;
+}
+
+.say-cta em {
+  display: block;
+  font-size: 0.875rem;
+  font-style: normal;
+  color: var(--ink-2);
+}
+
+/* spent / income / left in one row, a little larger than on History */
+.home-totals > div { padding: 10px 10px 10px 12px; }
+
+/* an amount never breaks across lines; on a narrow phone it shrinks with
+   the screen instead (down to 15px) so three fit side by side */
+.home-totals strong {
+  font-size: clamp(0.9375rem, 4.4vw, 1.25rem);
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+@media (min-width: 700px) {
+  .home-totals strong { font-size: 1.5rem; }
+}
+
+.section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.link {
+  min-height: 40px;
+  padding: 8px 2px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+/* spending tables */
+.tbl-wrap {
+  overflow-x: auto; /* a long name scrolls inside the table, not the page */
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.spend {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+}
+
+.spend th,
+.spend td {
+  padding: 10px 12px;
+  border-top: 1px solid var(--line);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.spend thead th {
+  border-top: 0;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.spend tbody th { font-weight: 600; }
+
+.spend .r {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.spend tfoot th,
+.spend tfoot td {
+  border-top: 2px solid var(--line);
+  font-weight: 700;
+}
+
+.num { font-variant-numeric: tabular-nums; }
+
+.cell-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.share {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.share-bar {
+  display: block;
+  width: 56px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--sunk);
+}
+
+.share-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--bar, var(--accent));
+}

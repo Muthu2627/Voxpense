@@ -3,9 +3,9 @@ import { useTranslation } from "react-i18next";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { getMeta, getTransactions } from "../api/index.js";
 import CalendarIcon from "../assets/svgs/calendar.svg?react";
-import ChevronRightIcon from "../assets/svgs/chevron-right.svg?react";
 import Alert from "../components/Alert.jsx";
 import Dropdown from "../components/Dropdown.jsx";
+import EntryRow from "../components/EntryRow.jsx";
 import PageLoader from "../components/PageLoader.jsx";
 import RangeCalendar from "../components/RangeCalendar.jsx";
 import useClickOutside from "../hooks/useClickOutside.js";
@@ -35,34 +35,6 @@ function groupByDay(rows) {
   return [...days];
 }
 
-// One entry. Opens the edit form, which comes back to this list with the same filters.
-function EntryRow({ entry, category, account, back }) {
-  const { t } = useTranslation();
-  const { Icon, color } = categoryIcon(category ?? { name: "" });
-  const income = entry.type === "INCOME";
-  const details = [entry.note, account?.name].filter(Boolean).join(" · ");
-  return (
-    <li>
-      <Link to={`/entries/${entry.id}/edit`} state={{ back }} className="tx">
-        <span className="opt-ico big" style={{ "--ico": color }}>
-          <Icon />
-        </span>
-        <span className="tx-main">
-          <strong>{category ? categoryName(category) : t("entries.unknownCategory")}</strong>
-          {details && <small>{details}</small>}
-        </span>
-        <span className={income ? "tx-amount pos" : "tx-amount neg"}>
-          <span className="sr-only">{t(income ? "types.income" : "types.expense")} </span>
-          {income ? "+" : "−"}
-          {formatINR(entry.amount)}
-        </span>
-        <span className="acc-arrow">
-          <ChevronRightIcon />
-        </span>
-      </Link>
-    </li>
-  );
-}
 
 // Income / spent / left. With the Expense or Income switch on, only that total.
 function Totals({ type, income, spent }) {
