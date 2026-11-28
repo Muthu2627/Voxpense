@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createTransaction, getMeta } from "../api/index.js";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { createTransaction, deleteTransaction, getMeta, getTransaction, updateTransaction } from "../api/index.js";
 import Alert from "../components/Alert.jsx";
+import ConfirmDialog from "../components/ConfirmDialog.jsx";
 import DatePicker from "../components/DatePicker.jsx";
 import Dropdown from "../components/Dropdown.jsx";
 import PageLoader from "../components/PageLoader.jsx";
@@ -9,16 +11,28 @@ import useAutoClear from "../hooks/useAutoClear.js";
 import { accountLabel } from "../utils/accounts.js";
 import { todayISO } from "../utils/date.js";
 import { accountIcon, categoryIcon } from "../utils/icons.js";
-import { cleanAmount } from "../utils/money.js";
+import { cleanAmount, formatINR } from "../utils/money.js";
 
 const TYPES = [
   { value: "EXPENSE", label: "Expense" },
   { value: "INCOME", label: "Income" },
 ];
 
-export default function Add() {
+// Add entry (/add) and edit entry (/entries/:id/edit).
+// When editing, Save and Delete go back to the page the entry was opened from
+// (the Entries list with its filters), passed in as location.state.back.
+export default function EntryForm() {
+  const { id } = useParams();
+  const editing = id !== undefined;
+  const entryId = Number(id);
+  const navigate = useNavigate();
+  const location = useLocation();
+  const back = location.state?.back ?? "/entries";
+
   const [meta, setMeta] = useState(null); // { accounts, categories } once loaded
   const [loadFailed, setLoadFailed] = useState(false);
+  const [entry, setEntry] = useState(null); // the entry being edited, once loaded
+  const [missing, setMissing] = useState(false); // the entry to edit doesn't exist
 
   const [type, setType] = useState("EXPENSE");
   const [amount, setAmount] = useState("");
@@ -29,7 +43,8 @@ export default function Add() {
 
   const [errors, setErrors] = useState({}); // one message per mandatory field that is wrong, keyed by field
   const [saveError, setSaveError] = useState("");
-  const [saving, setSaving] = useState(false);
+  const [busy, setBusy] = useState(""); // "save" or "delete" while that call is running
+  const [confirmOpen, setConfirmOpen] = useState(false); // the "Delete this entry?" modal
   const [savedMessage, setSavedMessage] = useState("");
 
   const amountRef = useRef(null);
@@ -38,14 +53,28 @@ export default function Add() {
 
   useEffect(() => {
     let cancelled = false;
-    getMeta()
-      // no account is chosen for the user: they pick one themselves
-      .then((data) => !cancelled && setMeta(data))
+    // a new entry starts with no account chosen: the user picks one themselves
+    const loadEntry = editing ? getTransaction(entryId) : Promise.resolve(null);
+    Promise.all([getMeta(), loadEntry.catch((error) => (error.status === 404 ? "missing" : Promise.reject(error)))])
+      .then(([data, found]) => {
+        if (cancelled) return;
+        if (found === "missing") setMissing(true);
+        else if (found) {
+          setEntry(found);
+          setType(found.type);
+          setAmount(String(found.amount));
+          setAccountId(String(found.account_id));
+          setCategoryId(String(found.category_id));
+          setDate(found.date);
+          setNote(found.note ?? "");
+        }
+        setMeta(data);
+      })
       .catch(() => !cancelled && setLoadFailed(true));
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [editing, entryId]);
 
   // the success message removes itself after a few seconds
   const clearSaved = useCallback(() => setSavedMessage(""), []);
@@ -104,19 +133,30 @@ export default function Add() {
       return;
     }
 
-    setSaving(true);
+    const body = {
+      type,
+      amount: value,
+      date,
+      account_id: Number(accountId),
+      category_id: Number(categoryId),
+      note: note.trim(),
+    };
+
+    setBusy("save");
+    if (editing) {
+      try {
+        await updateTransaction(entryId, body);
+        navigate(back, { state: { message: `Saved ${typeLabel} of ${formatINR(value)}.` } });
+      } catch {
+        setSaveError("Couldn't save the entry. Please try again.");
+        setBusy("");
+      }
+      return;
+    }
+
     try {
-      await createTransaction({
-        type,
-        amount: value,
-        date,
-        account_id: Number(accountId),
-        category_id: Number(categoryId),
-        note: note.trim(),
-        source: "FORM",
-      });
-      const shown = value.toLocaleString("en-IN", { maximumFractionDigits: 2 });
-      setSavedMessage(`Saved ${typeLabel} of ₹${shown}.`);
+      await createTransaction({ ...body, source: "FORM" });
+      setSavedMessage(`Saved ${typeLabel} of ${formatINR(value)}.`);
       // Ready for the next entry: keep the type, account and date.
       setAmount("");
       setCategoryId("");
@@ -125,7 +165,19 @@ export default function Add() {
     } catch {
       setSaveError("Couldn't save the entry. Please try again.");
     } finally {
-      setSaving(false);
+      setBusy("");
+    }
+  }
+
+  async function handleDelete() {
+    setBusy("delete");
+    try {
+      await deleteTransaction(entryId);
+      navigate(back, { state: { message: `Deleted ${typeLabel} of ${formatINR(entry.amount)}.` } });
+    } catch {
+      setConfirmOpen(false);
+      setSaveError("Couldn't delete the entry. Please try again.");
+      setBusy("");
     }
   }
 
@@ -137,6 +189,18 @@ export default function Add() {
   if (!meta) {
     return <PageLoader />;
   }
+  if (missing) {
+    return (
+      <div className="page">
+        <Alert kind="error">This entry doesn't exist any more.</Alert>
+        <Link to={back} className="btn btn-ghost">
+          Back to entries
+        </Link>
+      </div>
+    );
+  }
+
+  const categoryName = meta.categories.find((c) => String(c.id) === String(entry?.category_id))?.name_formatted;
 
   return (
     <form className="form" onSubmit={handleSubmit} noValidate>
@@ -248,9 +312,34 @@ export default function Add() {
         </div>
       </div>
 
-      <button type="submit" className="btn btn-primary" disabled={saving}>
-        {saving ? "Saving…" : `Save ${typeLabel}`}
+      <button type="submit" className="btn btn-primary" disabled={Boolean(busy)}>
+        {busy === "save" ? "Saving…" : editing ? "Save changes" : `Save ${typeLabel}`}
       </button>
+
+      {editing && (
+        <>
+          <div className="btn-row">
+            <Link to={back} className="btn btn-ghost">
+              Cancel
+            </Link>
+            <button type="button" className="btn btn-danger" disabled={Boolean(busy)} onClick={() => setConfirmOpen(true)}>
+              Delete
+            </button>
+          </div>
+
+          <ConfirmDialog
+            open={confirmOpen}
+            title="Delete this entry?"
+            busy={busy === "delete"}
+            onConfirm={handleDelete}
+            onCancel={() => setConfirmOpen(false)}
+          >
+            Are you sure you want to delete this {entry.type === "INCOME" ? "income" : "expense"} of{" "}
+            <strong>{formatINR(entry.amount)}</strong>
+            {categoryName ? ` (${categoryName})` : ""}? This can't be undone.
+          </ConfirmDialog>
+        </>
+      )}
     </form>
   );
 }

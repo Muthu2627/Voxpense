@@ -10,8 +10,12 @@ import useClickOutside from "../hooks/useClickOutside.js";
 // Keys: Up/Down/Home/End move, Enter or Space choose, Escape closes, and typing
 // a letter jumps to the next option starting with it.
 //
-// options: [{ value, label, Icon, color, disabled, badge }]
-//   disabled options are shown but can't be chosen; badge is a small note such as "Coming soon"   labelId: id of the field's <label>
+// options: [{ value, label, Icon, color, disabled, badge, group }]
+//   disabled options are shown but can't be chosen; badge is a small note such as "Coming soon";
+//   group puts a small heading ("Expense", "Income") above the first option of each group;
+//   selectedLabel, if given, is shown in the field instead of label once the option is chosen
+// Choosing the option that is already chosen calls onChange again, so a parent can
+// react to it (the Entries period uses this to reopen its calendar).   labelId: id of the field's <label>
 const Dropdown = forwardRef(function Dropdown(
   { id, labelId, value, onChange, options, placeholder = "Choose", disabled = false, required = false, invalid = false },
   ref
@@ -34,8 +38,8 @@ const Dropdown = forwardRef(function Dropdown(
 
   // keep the highlighted option visible while moving with the keyboard
   useEffect(() => {
-    if (open && active >= 0) listRef.current?.children[active]?.scrollIntoView({ block: "nearest" });
-  }, [open, active]);
+    if (open && active >= 0) document.getElementById(`${id}-opt-${active}`)?.scrollIntoView({ block: "nearest" });
+  }, [open, active, id]);
 
   function openList() {
     if (disabled || !options.length) return;
@@ -105,7 +109,7 @@ const Dropdown = forwardRef(function Dropdown(
           </span>
         )}
         <span id={`${id}-value`} className={selected ? "dropdown-value" : "dropdown-value placeholder"}>
-          {selected ? selected.label : placeholder}
+          {selected ? (selected.selectedLabel ?? selected.label) : placeholder}
         </span>
         <span className="dropdown-arrow">
           <ChevronDownIcon />
@@ -114,7 +118,12 @@ const Dropdown = forwardRef(function Dropdown(
 
       {open && (
         <ul id={`${id}-list`} ref={listRef} className="dropdown-list" role="listbox" aria-labelledby={labelId}>
-          {options.map((option, index) => (
+          {options.map((option, index) => [
+            option.group && option.group !== options[index - 1]?.group && (
+              <li key={`group-${option.group}`} className="dropdown-group" role="presentation" aria-hidden="true">
+                {option.group}
+              </li>
+            ),
             <li
               key={option.value}
               id={`${id}-opt-${index}`}
@@ -139,8 +148,8 @@ const Dropdown = forwardRef(function Dropdown(
                   <CheckIcon />
                 </span>
               )}
-            </li>
-          ))}
+            </li>,
+          ])}
         </ul>
       )}
     </div>

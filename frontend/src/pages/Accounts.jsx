@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { getAccounts } from "../api/index.js";
 import ChevronRightIcon from "../assets/svgs/chevron-right.svg?react";
 import PlusIcon from "../assets/svgs/plus.svg?react";
 import Alert from "../components/Alert.jsx";
 import PageLoader from "../components/PageLoader.jsx";
-import useAutoClear from "../hooks/useAutoClear.js";
+import useFlashMessage from "../hooks/useFlashMessage.js";
 import { ACCOUNT_TYPES, accountTypeName, isOwedType } from "../utils/accounts.js";
 import { accountIcon } from "../utils/icons.js";
 import { formatINR } from "../utils/money.js";
@@ -27,16 +27,7 @@ export default function Accounts() {
   const [loadFailed, setLoadFailed] = useState(false);
 
   // "Saved" / "Deleted" message handed over by the account form
-  const location = useLocation();
-  const navigate = useNavigate();
-  const [message, setMessage] = useState(location.state?.message ?? "");
-  const clearMessage = useCallback(() => setMessage(""), []);
-  useAutoClear(message, clearMessage);
-
-  useEffect(() => {
-    // drop the message from the browser history, so a reload doesn't show it again
-    if (location.state?.message) navigate(location.pathname, { replace: true, state: null });
-  }, [location, navigate]);
+  const [message, clearMessage] = useFlashMessage();
 
   useEffect(() => {
     let cancelled = false;

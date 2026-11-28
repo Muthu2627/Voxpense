@@ -9,7 +9,7 @@ import GearIcon from "./assets/svgs/gear.svg?react";
 import Home from "./pages/Home.jsx";
 import Entries from "./pages/Entries.jsx";
 import Speak from "./pages/Speak.jsx";
-import Add from "./pages/Add.jsx";
+import EntryForm from "./pages/EntryForm.jsx";
 import Accounts from "./pages/Accounts.jsx";
 import AccountForm from "./pages/AccountForm.jsx";
 import Settings from "./pages/Settings.jsx";
@@ -20,7 +20,7 @@ export const ROUTES = [
   { id: "home", path: "/", label: "Home", title: "Home", Icon: HomeIcon, Page: Home },
   { id: "entries", path: "/entries", label: "Entries", title: "Entries", Icon: ListIcon, Page: Entries },
   { id: "speak", path: "/speak", label: "Speak", title: "Speak", Icon: MicIcon, Page: Speak },
-  { id: "add", path: "/add", label: "Add", title: "Add entry", Icon: PlusIcon, Page: Add },
+  { id: "add", path: "/add", label: "Add", title: "Add entry", Icon: PlusIcon, Page: EntryForm },
   { id: "accounts", path: "/accounts", label: "Accounts", title: "Accounts", Icon: WalletIcon, Page: Accounts },
   { id: "settings", path: "/settings", label: "Settings", title: "Settings", Icon: GearIcon, Page: Settings },
 ];
@@ -28,6 +28,7 @@ export const ROUTES = [
 // Screens opened from inside a tab. They have no tab of their own; the tab
 // they belong to stays highlighted because their path starts with its path.
 export const SUB_ROUTES = [
+  { id: "entry-edit", path: "/entries/:id/edit", title: "Edit entry", Page: EntryForm },
   { id: "account-new", path: "/accounts/new", title: "Add account", Page: AccountForm },
   { id: "account-edit", path: "/accounts/:id/edit", title: "Edit account", Page: AccountForm },
 ];

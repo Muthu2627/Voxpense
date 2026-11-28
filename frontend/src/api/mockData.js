@@ -47,5 +47,49 @@ export const categories = [
   { id: 30, name: "other_income", name_formatted: "Other income", type: "income" },
 ];
 
-// Entries saved through the dummy API. Kept in memory, so a page reload clears them.
-export const transactions = [];
+// Sample entries over the last few weeks, dated from today so the lists always
+// have something to show. Kept in memory: a page reload brings back this list.
+//   source  FORM (typed into the form), AI_SPEECH (spoken), AI_TEXT (typed to the assistant)
+const SEED = [
+  // [days ago, type, amount, account_id, category_id, note, source]
+  [0, "EXPENSE", 30, 1, 4, "Morning milk", "AI_SPEECH"],
+  [0, "EXPENSE", 20, 1, 1, "Tea", "AI_SPEECH"],
+  [1, "EXPENSE", 180, 3, 1, "Dinner at hotel", "AI_SPEECH"],
+  [1, "EXPENSE", 30, 1, 4, "", "FORM"],
+  [1, "EXPENSE", 40, 1, 7, "Auto to temple", "AI_SPEECH"],
+  [2, "EXPENSE", 1240, 2, 2, "Monthly provisions", "FORM"],
+  [2, "INCOME", 18000, 2, 24, "Pension", "FORM"],
+  [3, "EXPENSE", 380, 1, 9, "BP tablets", "AI_SPEECH"],
+  [4, "EXPENSE", 500, 3, 8, "", "AI_SPEECH"],
+  [4, "EXPENSE", 210, 1, 3, "Market", "AI_TEXT"],
+  [5, "EXPENSE", 1860, 2, 6, "Electricity bill", "FORM"],
+  [6, "EXPENSE", 240, 1, 1, "Lunch", "AI_SPEECH"],
+  [6, "EXPENSE", 60, 1, 7, "Bus", "AI_TEXT"],
+  [8, "EXPENSE", 860, 2, 2, "", "FORM"],
+  [9, "EXPENSE", 320, 3, 1, "Family dinner", "AI_SPEECH"],
+  [10, "EXPENSE", 120, 1, 9, "", "AI_SPEECH"],
+  [12, "EXPENSE", 8000, 2, 5, "November rent", "FORM"],
+  [15, "INCOME", 500, 1, 27, "From Meena", "AI_SPEECH"],
+  [20, "EXPENSE", 600, 3, 8, "", "FORM"],
+  [26, "EXPENSE", 2400, 3, 12, "Diwali dress", "AI_SPEECH"],
+  [33, "INCOME", 18000, 2, 24, "Pension", "FORM"],
+  [35, "EXPENSE", 1100, 2, 2, "Monthly provisions", "FORM"],
+];
+
+function daysAgo(n) {
+  const d = new Date();
+  d.setDate(d.getDate() - n);
+  const pad = (x) => String(x).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+export const transactions = SEED.map(([ago, type, amount, account_id, category_id, note, source], i) => ({
+  id: i + 1,
+  type,
+  amount,
+  date: daysAgo(ago),
+  account_id,
+  category_id,
+  note,
+  source,
+}));
