@@ -221,3 +221,24 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# --- Voxpense additions ---
+# Secrets: keep .env.example, ignore every real env file
+.env.*
+!.env.example
+
+# Node / React (frontend)
+node_modules/
+frontend/dist/
+npm-debug.log*
+
+# Local databases
+*.db
+*.sqlite3
+data/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
