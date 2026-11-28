@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import CalendarIcon from "../assets/svgs/calendar.svg?react";
 import ChevronDownIcon from "../assets/svgs/chevron-down.svg?react";
 import useClickOutside from "../hooks/useClickOutside.js";
@@ -9,6 +10,7 @@ import Calendar from "./Calendar.jsx";
 // value and max are "YYYY-MM-DD"; days after max can't be chosen.
 // Escape closes the calendar.
 export default function DatePicker({ id, labelId, value, onChange, max }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const wrapRef = useRef(null);
   const buttonRef = useRef(null);
@@ -50,7 +52,7 @@ export default function DatePicker({ id, labelId, value, onChange, max }) {
           <CalendarIcon />
         </span>
         <span id={`${id}-value`} className="dropdown-value">
-          {value === today ? `Today, ${formatDate(value)}` : formatDate(value)}
+          {value === today ? t("calendar.todayDate", { date: formatDate(value) }) : formatDate(value)}
         </span>
         <span className="dropdown-arrow">
           <ChevronDownIcon />
@@ -59,7 +61,7 @@ export default function DatePicker({ id, labelId, value, onChange, max }) {
 
       {open && (
         <Calendar
-          label="Choose a date"
+          label={t("calendar.chooseDate")}
           initial={value}
           max={max}
           onPick={choose}
@@ -68,7 +70,7 @@ export default function DatePicker({ id, labelId, value, onChange, max }) {
         >
           {value !== today && (
             <button type="button" className="cal-today" onClick={() => choose(today)}>
-              Today
+              {t("calendar.today")}
             </button>
           )}
         </Calendar>

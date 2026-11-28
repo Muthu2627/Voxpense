@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { getMeta, getTransactions } from "../api/index.js";
 import CalendarIcon from "../assets/svgs/calendar.svg?react";
@@ -10,14 +11,16 @@ import RangeCalendar from "../components/RangeCalendar.jsx";
 import useClickOutside from "../hooks/useClickOutside.js";
 import useFlashMessage from "../hooks/useFlashMessage.js";
 import { accountLabel } from "../utils/accounts.js";
+import { categoryName } from "../utils/categories.js";
 import { addDays, formatDayHeading, formatRange, PERIODS, periodRange, todayISO } from "../utils/date.js";
 import { accountIcon, categoryIcon } from "../utils/icons.js";
 import { formatINR } from "../utils/money.js";
 
+// The type switch; names are in the i18n files under types.<key>.
 const TYPES = [
-  { value: "", label: "All" },
-  { value: "EXPENSE", label: "Expense" },
-  { value: "INCOME", label: "Income" },
+  { value: "", key: "all" },
+  { value: "EXPENSE", key: "expense" },
+  { value: "INCOME", key: "income" },
 ];
 
 const DEFAULT_PERIOD = "month";
@@ -34,6 +37,7 @@ function groupByDay(rows) {
 
 // One entry. Opens the edit form, which comes back to this list with the same filters.
 function EntryRow({ entry, category, account, back }) {
+  const { t } = useTranslation();
   const { Icon, color } = categoryIcon(category ?? { name: "" });
   const income = entry.type === "INCOME";
   const details = [entry.note, account?.name].filter(Boolean).join(" · ");
@@ -44,11 +48,11 @@ function EntryRow({ entry, category, account, back }) {
           <Icon />
         </span>
         <span className="tx-main">
-          <strong>{category?.name_formatted ?? "Unknown category"}</strong>
+          <strong>{category ? categoryName(category) : t("entries.unknownCategory")}</strong>
           {details && <small>{details}</small>}
         </span>
         <span className={income ? "tx-amount pos" : "tx-amount neg"}>
-          <span className="sr-only">{income ? "Income" : "Expense"} </span>
+          <span className="sr-only">{t(income ? "types.income" : "types.expense")} </span>
           {income ? "+" : "−"}
           {formatINR(entry.amount)}
         </span>
@@ -62,11 +66,12 @@ function EntryRow({ entry, category, account, back }) {
 
 // Income / spent / left. With the Expense or Income switch on, only that total.
 function Totals({ type, income, spent }) {
+  const { t } = useTranslation();
   if (type === "EXPENSE") {
     return (
       <div className="totals single">
         <div>
-          <span>Total spent</span>
+          <span>{t("entries.totalSpent")}</span>
           <strong className="neg">{formatINR(spent)}</strong>
         </div>
       </div>
@@ -76,7 +81,7 @@ function Totals({ type, income, spent }) {
     return (
       <div className="totals single">
         <div>
-          <span>Total income</span>
+          <span>{t("entries.totalIncome")}</span>
           <strong className="pos">{formatINR(income)}</strong>
         </div>
       </div>
@@ -86,15 +91,15 @@ function Totals({ type, income, spent }) {
   return (
     <div className="totals">
       <div>
-        <span>Income</span>
+        <span>{t("entries.income")}</span>
         <strong className="pos">{formatINR(income)}</strong>
       </div>
       <div>
-        <span>Spent</span>
+        <span>{t("entries.spent")}</span>
         <strong className="neg">{formatINR(spent)}</strong>
       </div>
       <div>
-        <span>Left</span>
+        <span>{t("entries.left")}</span>
         <strong className={left < 0 ? "neg" : undefined}>
           {left < 0 ? "−" : ""}
           {formatINR(Math.abs(left))}
@@ -111,6 +116,7 @@ export default function Entries() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [message, clearMessage] = useFlashMessage(); // "Saved" / "Deleted" from the edit form
   const location = useLocation();
+  const { t } = useTranslation();
 
   // The filters live in the address (?period=…&account=…), so they are kept
   // when the user opens an entry and comes back, or reloads the page.
@@ -184,21 +190,21 @@ export default function Entries() {
   const categoriesById = useMemo(() => new Map((meta?.categories ?? []).map((c) => [c.id, c])), [meta]);
 
   const accountOptions = [
-    { value: "", label: "All accounts" },
+    { value: "", label: t("entries.allAccounts") },
     ...(meta?.accounts ?? []).map((a) => ({ value: String(a.id), label: accountLabel(a), ...accountIcon(a) })),
   ];
 
   // Only the categories of the chosen type; with "All", expense and income
   // categories are listed under their own headings.
   const categoryOptions = [
-    { value: "", label: "All categories" },
+    { value: "", label: t("entries.allCategories") },
     ...(meta?.categories ?? [])
       .filter((c) => !type || c.type.toUpperCase() === type)
       .sort((a, b) => (a.type === b.type ? 0 : a.type.toUpperCase() === "EXPENSE" ? -1 : 1))
       .map((c) => ({
         value: String(c.id),
-        label: c.name_formatted,
-        group: c.type.toUpperCase() === "EXPENSE" ? "Expense" : "Income",
+        label: categoryName(c),
+        group: t(c.type.toUpperCase() === "EXPENSE" ? "types.expense" : "types.income"),
         ...categoryIcon(c),
       })),
   ];
@@ -220,10 +226,10 @@ export default function Entries() {
     periodRef.current?.focus();
   }
 
-  const periodOptions = PERIODS.map((p) =>
-    p.value === "custom"
-      ? { value: p.value, label: p.label, Icon: CalendarIcon, selectedLabel: formatRange(from, to) }
-      : { value: p.value, label: p.label }
+  const periodOptions = PERIODS.map((value) =>
+    value === "custom"
+      ? { value, label: t("periods.custom"), Icon: CalendarIcon, selectedLabel: formatRange(from, to) }
+      : { value, label: t(`periods.${value}`) }
   );
 
   function changeType(next) {
@@ -234,7 +240,7 @@ export default function Entries() {
   }
 
   if (loadFailed) {
-    return <Alert kind="error">Couldn't load your entries. Please reload the page.</Alert>;
+    return <Alert kind="error">{t("entries.loadFailed")}</Alert>;
   }
   if (!meta || !entries) {
     return <PageLoader />;
@@ -242,7 +248,7 @@ export default function Entries() {
 
   const days = groupByDay(entries);
   const filtered = period !== DEFAULT_PERIOD || Boolean(accountId || categoryId || type);
-  const periodName = PERIODS.find((p) => p.value === period)?.label ?? "";
+  const periodName = t(`periods.${period}`);
   const back = location.pathname + location.search;
 
   return (
@@ -256,7 +262,7 @@ export default function Entries() {
       <div className="filter-bar">
         <div className="field">
           <label id="e-period-label" htmlFor="e-period">
-            Period
+            {t("entries.period")}
           </label>
           <div
             className="dropdown"
@@ -294,7 +300,7 @@ export default function Entries() {
 
         <div className="field">
           <label id="e-account-label" htmlFor="e-account">
-            Account
+            {t("entries.account")}
           </label>
           <Dropdown
             id="e-account"
@@ -307,7 +313,7 @@ export default function Entries() {
 
         <div className="field">
           <label id="e-category-label" htmlFor="e-category">
-            Category
+            {t("entries.category")}
           </label>
           <Dropdown
             id="e-category"
@@ -320,15 +326,15 @@ export default function Entries() {
 
         {filtered && (
           <button type="button" className="clear-filters" onClick={() => setParams({}, { replace: true })}>
-            Clear filters
+            {t("entries.clearFilters")}
           </button>
         )}
       </div>
 
-      <div className="seg" role="group" aria-label="Entry type">
-        {TYPES.map((t) => (
-          <button key={t.label} type="button" aria-pressed={type === t.value} onClick={() => changeType(t.value)}>
-            {t.label}
+      <div className="seg" role="group" aria-label={t("types.entryType")}>
+        {TYPES.map(({ value, key }) => (
+          <button key={key} type="button" aria-pressed={type === value} onClick={() => changeType(value)}>
+            {t(`types.${key}`)}
           </button>
         ))}
       </div>
@@ -337,12 +343,12 @@ export default function Entries() {
         <PageLoader />
       ) : (
         <>
-          <p className="range-line">{from ? `${periodName} · ${formatRange(from, to)}` : "All entries"}</p>
+          <p className="range-line">{from ? `${periodName} · ${formatRange(from, to)}` : t("entries.allEntries")}</p>
 
           <Totals type={type} income={sum(entries, "INCOME")} spent={sum(entries, "EXPENSE")} />
 
           {days.length === 0 ? (
-            <p className="empty">{filtered ? "No entries for these filters." : "No entries in this period."}</p>
+            <p className="empty">{t(filtered ? "entries.noneForFilters" : "entries.noneInPeriod")}</p>
           ) : (
             <div className="entries-days">
               {days.map(([date, rows]) => {
@@ -351,7 +357,7 @@ export default function Entries() {
                   <section key={date} className="day" aria-label={formatDayHeading(date)}>
                     <h2 className="day-head">
                       {formatDayHeading(date)}
-                      {daySpent > 0 && <span>Spent {formatINR(daySpent)}</span>}
+                      {daySpent > 0 && <span>{t("entries.daySpent", { amount: formatINR(daySpent) })}</span>}
                     </h2>
                     <ul className="tx-list">
                       {rows.map((entry) => (

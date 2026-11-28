@@ -1,6 +1,7 @@
 import { forwardRef, useCallback, useEffect, useRef, useState } from "react";
 import ChevronDownIcon from "../assets/svgs/chevron-down.svg?react";
 import CheckIcon from "../assets/svgs/check.svg?react";
+import { useTranslation } from "react-i18next";
 import useClickOutside from "../hooks/useClickOutside.js";
 
 // Custom dropdown with an icon per option. Replaces the browser's <select>.
@@ -17,9 +18,10 @@ import useClickOutside from "../hooks/useClickOutside.js";
 // Choosing the option that is already chosen calls onChange again, so a parent can
 // react to it (the Entries period uses this to reopen its calendar).   labelId: id of the field's <label>
 const Dropdown = forwardRef(function Dropdown(
-  { id, labelId, value, onChange, options, placeholder = "Choose", disabled = false, required = false, invalid = false },
+  { id, labelId, value, onChange, options, placeholder, disabled = false, required = false, invalid = false },
   ref
 ) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1); // index of the highlighted option
   const wrapRef = useRef(null);
@@ -109,7 +111,7 @@ const Dropdown = forwardRef(function Dropdown(
           </span>
         )}
         <span id={`${id}-value`} className={selected ? "dropdown-value" : "dropdown-value placeholder"}>
-          {selected ? (selected.selectedLabel ?? selected.label) : placeholder}
+          {selected ? (selected.selectedLabel ?? selected.label) : (placeholder ?? t("common.choose"))}
         </span>
         <span className="dropdown-arrow">
           <ChevronDownIcon />

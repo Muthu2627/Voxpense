@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { getAccounts } from "../api/index.js";
 import ChevronRightIcon from "../assets/svgs/chevron-right.svg?react";
@@ -15,9 +16,10 @@ const COMING_SOON = ACCOUNT_TYPES.filter((t) => t.comingSoon);
 
 // Credit cards show what is owed ("₹6,400 due"); other accounts show the balance.
 function Balance({ account }) {
+  const { t } = useTranslation();
   if (isOwedType(account.type)) {
     const due = Math.max(0, -account.balance);
-    return <span className={due > 0 ? "acc-amount owed" : "acc-amount"}>{formatINR(due)} due</span>;
+    return <span className={due > 0 ? "acc-amount owed" : "acc-amount"}>{t("accounts.due", { amount: formatINR(due) })}</span>;
   }
   return <span className={account.balance < 0 ? "acc-amount owed" : "acc-amount"}>{formatINR(account.balance)}</span>;
 }
@@ -25,6 +27,7 @@ function Balance({ account }) {
 export default function Accounts() {
   const [accounts, setAccounts] = useState(null); // null while loading
   const [loadFailed, setLoadFailed] = useState(false);
+  const { t } = useTranslation();
 
   // "Saved" / "Deleted" message handed over by the account form
   const [message, clearMessage] = useFlashMessage();
@@ -40,7 +43,7 @@ export default function Accounts() {
   }, []);
 
   if (loadFailed) {
-    return <Alert kind="error">Couldn't load your accounts. Please reload the page.</Alert>;
+    return <Alert kind="error">{t("accounts.loadFailed")}</Alert>;
   }
 
   if (!accounts) {
@@ -55,7 +58,7 @@ export default function Accounts() {
         </Alert>
       )}
 
-      {accounts.length === 0 && <p className="muted">No accounts yet. Add your first one.</p>}
+      {accounts.length === 0 && <p className="muted">{t("accounts.none")}</p>}
 
       {accounts.length > 0 && (
         <ul className="acc-list">
@@ -70,7 +73,7 @@ export default function Accounts() {
                   <span className="acc-text">
                     <span className="acc-name">
                       {account.name}
-                      {account.is_default && <span className="badge badge-accent">Default</span>}
+                      {account.is_default && <span className="badge badge-accent">{t("accounts.default")}</span>}
                     </span>
                     <span className="acc-type">{accountTypeName(account.type)}</span>
                   </span>
@@ -87,11 +90,11 @@ export default function Accounts() {
 
       <Link to="/accounts/new" className="btn btn-primary">
         <PlusIcon />
-        Add account
+        {t("accounts.addAccount")}
       </Link>
 
       <section className="section" aria-labelledby="soon-title">
-        <h2 id="soon-title">More account types</h2>
+        <h2 id="soon-title">{t("accounts.moreTypes")}</h2>
         <ul className="acc-list">
           {COMING_SOON.map((type) => {
             const { Icon, color } = accountIcon({ type: type.value });
@@ -101,9 +104,9 @@ export default function Accounts() {
                   <Icon />
                 </span>
                 <span className="acc-text">
-                  <span className="acc-name">{type.label}</span>
+                  <span className="acc-name">{accountTypeName(type.value)}</span>
                 </span>
-                <span className="badge">Coming soon</span>
+                <span className="badge">{t("common.comingSoon")}</span>
               </li>
             );
           })}

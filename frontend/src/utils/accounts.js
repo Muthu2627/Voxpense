@@ -1,3 +1,5 @@
+import i18n from "../i18n/index.js";
+
 // Account types, in the order they are offered in the account form.
 //   owed        the balance is money the user owes (stored as a negative number)
 //   comingSoon  listed but not available yet
@@ -14,8 +16,9 @@ export const ACCOUNT_TYPES = [
 
 const byValue = Object.fromEntries(ACCOUNT_TYPES.map((t) => [t.value, t]));
 
+// The type's name in the app language, e.g. "Bank" or "வங்கி"
 export function accountTypeName(type) {
-  return byValue[type]?.label ?? type;
+  return i18n.t(`accountTypes.${type}`, { defaultValue: byValue[type]?.label ?? type });
 }
 
 // true for credit cards and loans, whose balance is shown as money due
@@ -24,7 +27,9 @@ export function isOwedType(type) {
 }
 
 // "Canara Bank · Bank"; just "Cash" when the name and the type are the same
+// (the name the user typed is kept as typed; the type is in the app language)
 export function accountLabel({ name, type }) {
   const typeName = accountTypeName(type);
-  return name === typeName ? name : `${name} · ${typeName}`;
+  const sameAsType = [typeName, byValue[type]?.label].includes(name);
+  return sameAsType ? name : `${name} · ${typeName}`;
 }

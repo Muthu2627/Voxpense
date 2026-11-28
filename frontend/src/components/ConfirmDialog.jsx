@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
 
 // "Are you sure?" modal for actions that can't be undone.
 //
@@ -11,13 +12,14 @@ export default function ConfirmDialog({
   open,
   title,
   children,
-  confirmLabel = "Delete",
-  busyLabel = "Deleting…",
-  cancelLabel = "Cancel",
+  confirmLabel,
+  busyLabel,
+  cancelLabel,
   busy = false,
   onConfirm,
   onCancel,
 }) {
+  const { t } = useTranslation();
   const dialogRef = useRef(null);
 
   useEffect(() => {
@@ -51,10 +53,10 @@ export default function ConfirmDialog({
         <p id="confirm-text">{children}</p>
         <div className="btn-row">
           <button type="button" className="btn btn-ghost" disabled={busy} onClick={cancel}>
-            {cancelLabel}
+            {cancelLabel ?? t("common.cancel")}
           </button>
           <button type="button" className="btn btn-danger-solid" disabled={busy} onClick={onConfirm}>
-            {busy ? busyLabel : confirmLabel}
+            {busy ? (busyLabel ?? t("common.deleting")) : (confirmLabel ?? t("common.delete"))}
           </button>
         </div>
       </div>

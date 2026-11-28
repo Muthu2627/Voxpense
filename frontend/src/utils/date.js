@@ -1,3 +1,5 @@
+import i18n, { dateLocale } from "../i18n/index.js";
+
 // Dates travel as "YYYY-MM-DD" strings, always in the user's own time zone
 // (Date.toISOString would shift them to UTC).
 
@@ -24,28 +26,28 @@ export function addDays(iso, days) {
 
 // "28 Nov 2026"
 export function formatDate(iso) {
-  return new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" }).format(fromISO(iso));
+  return new Intl.DateTimeFormat(dateLocale(), { day: "numeric", month: "short", year: "numeric" }).format(fromISO(iso));
 }
 
 // "Saturday, 28 November 2026" — read out by screen readers for each day
 export function formatDateLong(iso) {
-  return new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(
+  return new Intl.DateTimeFormat(dateLocale(), { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(
     fromISO(iso)
   );
 }
 
 // "November 2026"
 export function formatMonth(year, month) {
-  return new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric" }).format(new Date(year, month, 1));
+  return new Intl.DateTimeFormat(dateLocale(), { month: "long", year: "numeric" }).format(new Date(year, month, 1));
 }
 
 // "Today · 28 Nov", "Yesterday · 27 Nov", or "Fri, 20 Nov" — headings in day-grouped lists
 export function formatDayHeading(iso) {
-  const short = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short" }).format(fromISO(iso));
+  const short = new Intl.DateTimeFormat(dateLocale(), { day: "numeric", month: "short" }).format(fromISO(iso));
   const today = todayISO();
-  if (iso === today) return `Today · ${short}`;
-  if (iso === addDays(today, -1)) return `Yesterday · ${short}`;
-  return new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short" }).format(fromISO(iso));
+  if (iso === today) return i18n.t("calendar.dayToday", { date: short });
+  if (iso === addDays(today, -1)) return i18n.t("calendar.dayYesterday", { date: short });
+  return new Intl.DateTimeFormat(dateLocale(), { weekday: "short", day: "numeric", month: "short" }).format(fromISO(iso));
 }
 
 // "1 Nov 2026 – 28 Nov 2026", or one date when both ends are the same
@@ -59,14 +61,19 @@ function startOfWeek(iso) {
 }
 
 // Periods offered in the Entries filter.
-export const PERIODS = [
-  { value: "week", label: "This week" },
-  { value: "prevWeek", label: "Previous week" },
-  { value: "month", label: "This month" },
-  { value: "prevMonth", label: "Previous month" },
-  { value: "all", label: "All" },
-  { value: "custom", label: "Custom dates" },
-];
+// Their names are in the i18n files under periods.<value>.
+export const PERIODS = ["week", "prevWeek", "month", "prevMonth", "all", "custom"];
+
+// Weekday names, Sunday first: [{ short: "S", long: "Sunday" }, ...]
+export function weekdayNames() {
+  const narrow = new Intl.DateTimeFormat(dateLocale(), { weekday: "narrow" });
+  const long = new Intl.DateTimeFormat(dateLocale(), { weekday: "long" });
+  // 4 Jan 2026 was a Sunday
+  return Array.from({ length: 7 }, (_, i) => {
+    const day = new Date(2026, 0, 4 + i);
+    return { short: narrow.format(day), long: long.format(day) };
+  });
+}
 
 /**
  * The first and last day of a period, as { from, to }.
