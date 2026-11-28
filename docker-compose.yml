@@ -1,10 +1,29 @@
+# One command starts everything:  docker compose up --build
+# Then open http://localhost:3000. No .env is needed; see .env.example for options.
 services:
   app:
     build: .
     ports:
       - "3000:3000"
     environment:
-      # Read from .env next to this file. Empty when there is no .env,
-      # and the app then uses the simple parser instead of Gemini.
+      # Read from a .env file next to this file when present. Empty otherwise,
+      # and the voice assistant then uses the built-in parser instead of Gemini.
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      # Load the sample book (3 accounts, 12 categories, two weeks of entries)
+      # the first time the database is empty.
+      SEED_ON_START: ${SEED_ON_START:-true}
+      APP_ENV: ${APP_ENV:-development}
+      LOG_AI_TEXT: ${LOG_AI_TEXT:-false}
+    volumes:
+      # Keeps the SQLite file between restarts. `docker compose down -v` wipes it.
+      - voxpense-data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:3000/api/health', timeout=2)"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
     restart: unless-stopped
+
+volumes:
+  voxpense-data:
