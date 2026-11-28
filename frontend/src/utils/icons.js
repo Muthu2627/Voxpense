@@ -1,4 +1,5 @@
 // Which icon and colour to show for a category or an account.
+import { categoryKey } from "./categories.js";
 import TagIcon from "../assets/svgs/tag.svg?react";
 import CashIcon from "../assets/svgs/cash.svg?react";
 import BankIcon from "../assets/svgs/bank.svg?react";
@@ -8,9 +9,9 @@ import UpiIcon from "../assets/svgs/upi.svg?react";
 import LoanIcon from "../assets/svgs/loan.svg?react";
 import InvestmentIcon from "../assets/svgs/investment.svg?react";
 
-// Category icons are found by file name: a category whose `name` is
-// "food_dining" uses assets/svgs/categories/food_dining.svg. To give a new
-// category an icon, add a file with that name there — no code change needed.
+// Category icons are found by file name: a category whose key (see
+// categoryKey) is "food_dining" uses assets/svgs/categories/food_dining.svg.
+// To give a new category an icon, add a file with that name there.
 const categoryFiles = import.meta.glob("../assets/svgs/categories/*.svg", {
   query: "?react",
   import: "default",
@@ -20,7 +21,7 @@ const CATEGORY_ICONS = Object.fromEntries(
   Object.entries(categoryFiles).map(([path, Icon]) => [path.split("/").pop().replace(".svg", ""), Icon])
 );
 
-// Colour per category, keyed by the same `name`. Dark enough to stay clear on
+// Colour per category, keyed by the same key. Dark enough to stay clear on
 // the pale tint drawn behind the icon (see .opt-ico in styles.css).
 const CATEGORY_COLORS = {
   food_dining: "#c2410c",
@@ -72,8 +73,8 @@ const DEFAULT_ACCOUNT_ICON = icon(WalletIcon, DEFAULT_COLOR);
 /** Returns { Icon, color } for a category. One with no icon file gets the grey tag. */
 export function categoryIcon(category) {
   return {
-    Icon: CATEGORY_ICONS[category.name] ?? TagIcon,
-    color: CATEGORY_COLORS[category.name] ?? DEFAULT_COLOR,
+    Icon: CATEGORY_ICONS[categoryKey(category)] ?? TagIcon,
+    color: CATEGORY_COLORS[categoryKey(category)] ?? DEFAULT_COLOR,
   };
 }
 

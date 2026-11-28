@@ -14,6 +14,18 @@ const en = {
     optional: "optional",
     choose: "Choose",
   },
+  errors: {
+    offline: "Can't reach the server. Check your connection and try again.",
+  },
+  sample: {
+    title: "Start with sample data?",
+    text: "There are no transactions yet. Load a sample household book (accounts, categories and a few weeks of transactions) to try the app, or start empty and add your own.",
+    load: "Load sample data",
+    loading: "Loading…",
+    empty: "Start empty",
+    failed: "Couldn't load the sample data. Please try again.",
+    disabled: "This server doesn't allow loading sample data.",
+  },
   nav: {
     main: "Main",
     home: "Home",
@@ -56,6 +68,8 @@ const en = {
     custom: "Custom dates",
   },
   entry: {
+    needAccountFirst: "Add an account first, such as Cash or your bank, to record where the money came from or went.",
+    noCategories: "There are no categories yet, so a transaction can't be saved. Categories come from the server.",
     amount: "Amount",
     account: "Account",
     category: "Category",
@@ -82,6 +96,7 @@ const en = {
     deleteIncome: "Are you sure you want to delete this income of <b>{{amount}}</b>{{category}}? This can't be undone.",
   },
   entries: {
+    showingNewest: "Showing the newest {{shown}} of {{count}} transactions. The totals include all of them.",
     period: "Period",
     account: "Account",
     category: "Category",
@@ -130,6 +145,7 @@ const en = {
     deleted: "Deleted {{name}}.",
   },
   accountForm: {
+    defaultLocked: "This is the default account. To change it, make another account the default.",
     name: "Name",
     type: "Type",
     chooseType: "Choose a type",
@@ -179,9 +195,6 @@ const en = {
     categories: "Categories",
     profile: "Profile and books",
   },
-  // Default category names, keyed by the category's `name` from the server.
-  // A category not listed here shows its name_formatted.
-  categories: {},
 };
 
 export default en;

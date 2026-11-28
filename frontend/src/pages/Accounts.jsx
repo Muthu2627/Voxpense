@@ -7,7 +7,7 @@ import PlusIcon from "../assets/svgs/plus.svg?react";
 import Alert from "../components/Alert.jsx";
 import PageLoader from "../components/PageLoader.jsx";
 import useFlashMessage from "../hooks/useFlashMessage.js";
-import { ACCOUNT_TYPES, accountTypeName, isOwedType } from "../utils/accounts.js";
+import { ACCOUNT_TYPES, accountName, accountTypeName } from "../utils/accounts.js";
 import { accountIcon } from "../utils/icons.js";
 import { formatINR } from "../utils/money.js";
 
@@ -17,7 +17,7 @@ const COMING_SOON = ACCOUNT_TYPES.filter((t) => t.comingSoon);
 // Credit cards show what is owed ("₹6,400 due"); other accounts show the balance.
 function Balance({ account }) {
   const { t } = useTranslation();
-  if (isOwedType(account.type)) {
+  if (account.is_owed) {
     const due = Math.max(0, -account.balance);
     return <span className={due > 0 ? "acc-amount owed" : "acc-amount"}>{t("accounts.due", { amount: formatINR(due) })}</span>;
   }
@@ -72,7 +72,7 @@ export default function Accounts() {
                   </span>
                   <span className="acc-text">
                     <span className="acc-name">
-                      {account.name}
+                      {accountName(account)}
                       {account.is_default && <span className="badge badge-accent">{t("accounts.default")}</span>}
                     </span>
                     <span className="acc-type">{accountTypeName(account.type)}</span>

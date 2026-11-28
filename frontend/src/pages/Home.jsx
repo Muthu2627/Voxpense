@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
-import { getAccounts, getMeta, getSummary, getTransactions } from "../api/index.js";
+import { getMeta, getSummary } from "../api/index.js";
 import MicIcon from "../assets/svgs/mic.svg?react";
 import Alert from "../components/Alert.jsx";
 import EntryRow from "../components/EntryRow.jsx";
 import PageLoader from "../components/PageLoader.jsx";
 import SpendTable from "../components/SpendTable.jsx";
-import { accountTypeName, isOwedType } from "../utils/accounts.js";
+import { accountName, accountTypeName } from "../utils/accounts.js";
 import { categoryName } from "../utils/categories.js";
 import { formatRange } from "../utils/date.js";
 import { accountIcon, categoryIcon } from "../utils/icons.js";
@@ -17,12 +17,12 @@ const HOME_PERIODS = ["today", "week", "month"];
 const DEFAULT_PERIOD = "month";
 const RECENT_COUNT = 8;
 
-// One account and its balance today; credit cards show what is owed.
-function BalanceRow({ account }) {
+// One account and its balance today; cards and loans show what is owed.
+//   balance  { account_id, balance, is_owed } from the summary
+function BalanceRow({ account, balance: { balance, is_owed: owed } }) {
   const { t } = useTranslation();
   const { Icon, color } = accountIcon(account);
-  const owed = isOwedType(account.type);
-  const due = Math.max(0, -account.balance);
+  const due = Math.max(0, -balance);
   return (
     <li>
       <Link to={`/accounts/${account.id}/edit`} className="acc-row">
@@ -30,13 +30,13 @@ function BalanceRow({ account }) {
           <Icon />
         </span>
         <span className="acc-text">
-          <span className="acc-name">{account.name}</span>
+          <span className="acc-name">{accountName(account)}</span>
           <span className="acc-type">{accountTypeName(account.type)}</span>
         </span>
         {owed ? (
           <span className={due > 0 ? "acc-amount owed" : "acc-amount"}>{t("accounts.due", { amount: formatINR(due) })}</span>
         ) : (
-          <span className={account.balance < 0 ? "acc-amount owed" : "acc-amount"}>{formatINR(account.balance)}</span>
+          <span className={balance < 0 ? "acc-amount owed" : "acc-amount"}>{formatINR(balance)}</span>
         )}
       </Link>
     </li>
@@ -50,28 +50,23 @@ export default function Home() {
   const period = HOME_PERIODS.includes(params.get("period")) ? params.get("period") : DEFAULT_PERIOD;
 
   const [meta, setMeta] = useState(null); // { accounts, categories }
-  const [accounts, setAccounts] = useState(null); // with today's balances
-  const [recent, setRecent] = useState(null); // newest entries, whatever the period
-  const [summary, setSummary] = useState(null); // totals for the chosen period
-  const [loading, setLoading] = useState(true); // true while the period's totals load
+  const [summary, setSummary] = useState(null); // GET /api/summary for the chosen period
+  const [loading, setLoading] = useState(true); // true while the period's summary loads
   const [loadFailed, setLoadFailed] = useState(false);
 
-  // things that don't depend on the period: loaded once
+  // names, icons and types of accounts and categories: loaded once
   useEffect(() => {
     let cancelled = false;
-    Promise.all([getMeta(), getAccounts(), getTransactions({ limit: RECENT_COUNT })])
-      .then(([metaData, accountData, recentData]) => {
-        if (cancelled) return;
-        setMeta(metaData);
-        setAccounts(accountData);
-        setRecent(recentData);
-      })
+    getMeta()
+      .then((data) => !cancelled && setMeta(data))
       .catch(() => !cancelled && setLoadFailed(true));
     return () => {
       cancelled = true;
     };
   }, []);
 
+  // One call per period. It also brings balances (today) and the newest
+  // entries; those stay on screen from the previous call while it loads.
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -97,25 +92,27 @@ export default function Home() {
   if (loadFailed) {
     return <Alert kind="error">{t("home.loadFailed")}</Alert>;
   }
-  if (!meta || !accounts || !recent || !summary) {
+  if (!meta || !summary) {
     return <PageLoader />;
   }
 
   const periodName = t(`periods.${period}`);
-  const left = summary.income - summary.spent;
+  const { range, income, expense, left, balances, recent } = summary;
 
-  const categoryRows = summary.by_category.map(({ category_id, amount }) => {
-    const category = categoriesById.get(category_id);
+  // rows for the two tables; `share` is the server's percent of `expense`
+  const categoryRows = summary.by_category.map(({ id, amount, share }) => {
+    const category = categoriesById.get(id);
     return {
-      key: category_id,
+      key: id,
       name: category ? categoryName(category) : t("entries.unknownCategory"),
       amount,
-      ...categoryIcon(category ?? { name: "" }),
+      share,
+      ...categoryIcon(category ?? {}),
     };
   });
-  const accountRows = summary.by_account.map(({ account_id, amount }) => {
-    const account = accountsById.get(account_id);
-    return { key: account_id, name: account?.name ?? "—", amount, ...accountIcon(account ?? {}) };
+  const accountRows = summary.by_account.map(({ id, amount, share }) => {
+    const account = accountsById.get(id);
+    return { key: id, name: account ? accountName(account) : "—", amount, share, ...accountIcon(account ?? {}) };
   });
 
   return (
@@ -136,7 +133,7 @@ export default function Home() {
         <div className="period-head">
           <h2 id="period-title">
             {periodName}
-            {summary && !loading && <small>{formatRange(summary.from, summary.to)}</small>}
+            {!loading && range.from && <small>{formatRange(range.from, range.to)}</small>}
           </h2>
           <div className="seg" role="group" aria-label={t("entries.period")}>
             {HOME_PERIODS.map((value) => (
@@ -155,11 +152,11 @@ export default function Home() {
             <div className="totals home-totals">
               <div>
                 <span>{t("home.spent")}</span>
-                <strong className="neg">{formatINR(summary.spent)}</strong>
+                <strong className="neg">{formatINR(expense)}</strong>
               </div>
               <div>
                 <span>{t("entries.income")}</span>
-                <strong className="pos">{formatINR(summary.income)}</strong>
+                <strong className="pos">{formatINR(income)}</strong>
               </div>
               <div>
                 <span>{t("entries.left")}</span>
@@ -172,8 +169,8 @@ export default function Home() {
 
             {/* row 2: spending by category and by account, side by side on wide screens */}
             <div className="period-grid">
-              <SpendTable id="by-category" title={t("home.byCategory")} nameHeading={t("entries.category")} rows={categoryRows} />
-              <SpendTable id="by-account" title={t("home.byAccount")} nameHeading={t("entries.account")} rows={accountRows} />
+              <SpendTable id="by-category" title={t("home.byCategory")} nameHeading={t("entries.category")} rows={categoryRows} total={expense} />
+              <SpendTable id="by-account" title={t("home.byAccount")} nameHeading={t("entries.account")} rows={accountRows} total={expense} />
             </div>
           </>
         )}
@@ -190,10 +187,12 @@ export default function Home() {
               {t("home.manage")}
             </Link>
           </div>
+          {balances.length === 0 && <p className="empty">{t("accounts.none")}</p>}
           <ul className="acc-list">
-            {accounts.map((account) => (
-              <BalanceRow key={account.id} account={account} />
-            ))}
+            {balances.map((balance) => {
+              const account = accountsById.get(balance.account_id);
+              return account && <BalanceRow key={balance.account_id} account={account} balance={balance} />;
+            })}
           </ul>
         </section>
 

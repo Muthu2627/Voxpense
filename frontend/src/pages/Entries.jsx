@@ -26,6 +26,9 @@ const TYPES = [
 const DEFAULT_PERIOD = "month";
 
 
+// The list shows at most this many transactions; the totals still cover all of them.
+const PAGE_SIZE = 500;
+
 const sum = (rows, type) => rows.filter((t) => t.type === type).reduce((total, t) => total + t.amount, 0);
 
 // Entries grouped by day, keeping the newest-first order: [[date, entries], ...]
@@ -83,7 +86,7 @@ function Totals({ type, income, spent }) {
 
 export default function Entries() {
   const [meta, setMeta] = useState(null); // { accounts, categories }
-  const [entries, setEntries] = useState(null); // entries for the current filters
+  const [result, setResult] = useState(null); // { range, totals, count, items } for the current filters
   const [loading, setLoading] = useState(true); // true while entries are being fetched
   const [loadFailed, setLoadFailed] = useState(false);
   const [message, clearMessage] = useFlashMessage(); // "Saved" / "Deleted" from the edit form
@@ -141,22 +144,25 @@ export default function Entries() {
     let cancelled = false;
     setLoading(true);
     getTransactions({
-      from: from ?? undefined,
-      to: to ?? undefined,
+      // the server calls "Previous month" lastMonth
+      period: period === "prevMonth" ? "lastMonth" : period,
+      from: period === "custom" ? from : undefined,
+      to: period === "custom" ? to : undefined,
       type: type || undefined,
-      account_id: accountId ? Number(accountId) : undefined,
-      category_id: categoryId ? Number(categoryId) : undefined,
+      account_id: accountId || undefined,
+      category_id: categoryId || undefined,
+      limit: PAGE_SIZE,
     })
-      .then((rows) => {
+      .then((data) => {
         if (cancelled) return;
-        setEntries(rows);
+        setResult(data);
         setLoading(false);
       })
       .catch(() => !cancelled && setLoadFailed(true));
     return () => {
       cancelled = true;
     };
-  }, [from, to, type, accountId, categoryId]);
+  }, [period, from, to, type, accountId, categoryId]);
 
   const accountsById = useMemo(() => new Map((meta?.accounts ?? []).map((a) => [a.id, a])), [meta]);
   const categoriesById = useMemo(() => new Map((meta?.categories ?? []).map((c) => [c.id, c])), [meta]);
@@ -171,12 +177,11 @@ export default function Entries() {
   const categoryOptions = [
     { value: "", label: t("entries.allCategories") },
     ...(meta?.categories ?? [])
-      .filter((c) => !type || c.type.toUpperCase() === type)
-      .sort((a, b) => (a.type === b.type ? 0 : a.type.toUpperCase() === "EXPENSE" ? -1 : 1))
+      .filter((c) => !type || c.kind === type) // the server sends them sorted, expense first
       .map((c) => ({
         value: String(c.id),
         label: categoryName(c),
-        group: t(c.type.toUpperCase() === "EXPENSE" ? "types.expense" : "types.income"),
+        group: t(c.kind === "EXPENSE" ? "types.expense" : "types.income"),
         ...categoryIcon(c),
       })),
   ];
@@ -200,24 +205,32 @@ export default function Entries() {
 
   const periodOptions = PERIODS.map((value) =>
     value === "custom"
-      ? { value, label: t("periods.custom"), Icon: CalendarIcon, selectedLabel: formatRange(from, to) }
+      ? {
+          value,
+          label: t("periods.custom"),
+          Icon: CalendarIcon,
+          // the chosen dates, shown in the field only while custom dates are in use
+          selectedLabel: period === "custom" ? formatRange(from, to) : undefined,
+        }
       : { value, label: t(`periods.${value}`) }
   );
 
   function changeType(next) {
     // a chosen category of the other type would match nothing, so drop it
     const chosen = categoriesById.get(Number(categoryId));
-    const dropCategory = next && chosen && chosen.type.toUpperCase() !== next;
+    const dropCategory = next && chosen && chosen.kind !== next;
     setFilters({ type: next, ...(dropCategory ? { category: "" } : {}) });
   }
 
   if (loadFailed) {
     return <Alert kind="error">{t("entries.loadFailed")}</Alert>;
   }
-  if (!meta || !entries) {
+  if (!meta || !result) {
     return <PageLoader />;
   }
 
+  // range and totals come from the server and cover every match, not just this page
+  const { range, totals, count, items: entries } = result;
   const days = groupByDay(entries);
   const filtered = period !== DEFAULT_PERIOD || Boolean(accountId || categoryId || type);
   const periodName = t(`periods.${period}`);
@@ -315,37 +328,42 @@ export default function Entries() {
         <PageLoader />
       ) : (
         <>
-          <p className="range-line">{from ? `${periodName} · ${formatRange(from, to)}` : t("entries.allEntries")}</p>
+          <p className="range-line">{range.from ? `${periodName} · ${formatRange(range.from, range.to)}` : t("entries.allEntries")}</p>
 
-          <Totals type={type} income={sum(entries, "INCOME")} spent={sum(entries, "EXPENSE")} />
+          <Totals type={type} income={totals.income} spent={totals.expense} />
 
           {days.length === 0 ? (
             <p className="empty">{t(filtered ? "entries.noneForFilters" : "entries.noneInPeriod")}</p>
           ) : (
-            <div className="entries-days">
-              {days.map(([date, rows]) => {
-                const daySpent = sum(rows, "EXPENSE");
-                return (
-                  <section key={date} className="day" aria-label={formatDayHeading(date)}>
-                    <h2 className="day-head">
-                      {formatDayHeading(date)}
-                      {daySpent > 0 && <span>{t("entries.daySpent", { amount: formatINR(daySpent) })}</span>}
-                    </h2>
-                    <ul className="tx-list">
-                      {rows.map((entry) => (
-                        <EntryRow
-                          key={entry.id}
-                          entry={entry}
-                          category={categoriesById.get(entry.category_id)}
-                          account={accountsById.get(entry.account_id)}
-                          back={back}
-                        />
-                      ))}
-                    </ul>
-                  </section>
-                );
-              })}
-            </div>
+            <>
+              <div className="entries-days">
+                {days.map(([date, rows]) => {
+                  const daySpent = sum(rows, "EXPENSE");
+                  return (
+                    <section key={date} className="day" aria-label={formatDayHeading(date)}>
+                      <h2 className="day-head">
+                        {formatDayHeading(date)}
+                        {daySpent > 0 && <span>{t("entries.daySpent", { amount: formatINR(daySpent) })}</span>}
+                      </h2>
+                      <ul className="tx-list">
+                        {rows.map((entry) => (
+                          <EntryRow
+                            key={entry.id}
+                            entry={entry}
+                            category={categoriesById.get(entry.category_id)}
+                            account={accountsById.get(entry.account_id)}
+                            back={back}
+                          />
+                        ))}
+                      </ul>
+                    </section>
+                  );
+                })}
+              </div>
+              {count > entries.length && (
+                <p className="muted small">{t("entries.showingNewest", { shown: entries.length, count })}</p>
+              )}
+            </>
           )}
         </>
       )}
