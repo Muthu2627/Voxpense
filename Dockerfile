@@ -6,14 +6,18 @@ RUN npm install
 COPY frontend/ ./
 RUN npm run build
 
-# Stage 2: FastAPI serves the API and the built React app on port 3000
+# Stage 2: FastAPI serves the API and the built React app on one port
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    # SQLite file lives on the volume mounted at /app/data (see docker-compose.yml)
+    DATABASE_URL=sqlite:////app/data/voxpense.db
 WORKDIR /app
 COPY backend/requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
-COPY backend/ ./
+COPY backend/app ./app
 COPY --from=web /web/dist ./static
+RUN mkdir -p /app/data
 EXPOSE 3000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "3000"]
+# Render and similar hosts inject PORT; locally it is 3000.
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-3000} --proxy-headers --forwarded-allow-ips='*'"]

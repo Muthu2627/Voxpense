@@ -1,0 +1,671 @@
+# Voxpense API reference
+
+Base URL: `http://localhost:3000` in Docker, `http://localhost:8000` when running uvicorn directly.
+In Vite dev (`npm run dev`), call `/api/...` and the proxy forwards it to the backend.
+
+Live, always-current docs with a "Try it out" button: **`/api/docs`** (Swagger, generated from the code).
+
+**Postman:** import `docs/Voxpense.postman_collection.json` (File › Import). Set the `baseUrl` collection variable if the server is not on `http://localhost:8000`, run folder `0 · Setup` once to capture today's date and the seeded ids, then run any folder. Folder `4 · Voice loop` must run top to bottom: each request stores `request_id` and the card for the next one. Postman can also import the OpenAPI file straight from `{{baseUrl}}/api/openapi.json`, but that version has no example bodies.
+
+Status: every route the prototype needs is in. Gemini understanding (Muthu) plugs in behind `POST /api/ai` without changing any shape here.
+
+---
+
+## Conventions
+
+- Everything is JSON. Send `Content-Type: application/json` on POST and PUT.
+- **Money is in rupees** as a plain number: `250`, `199.5`, `-8000`. The server stores paise internally; you never see paise.
+- **Dates** are ISO strings: `"2026-11-28"`.
+- **Credit card and loan accounts** hold money owed. Their `opening` and `balance` are **negative**, and `is_owed` is `true`. Show `-8000` as "₹8,000 due".
+- Account and category names are one field, `name`, stored exactly as sent. Type it in Tamil, English or mixed; the server never translates it.
+- `keywords` are for the voice parser. The UI can ignore them.
+
+### Error shape (every non-2xx response)
+
+```json
+{
+  "detail": "An account named 'cash' already exists.",
+  "code": "duplicate_name",
+  "field": "name"
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `detail` | A sentence you may show to the user. |
+| `code` | Stable identifier to switch on. Never changes wording. |
+| `field` | Present when one input caused it; highlight that field in the form. |
+| extra keys | Some codes add more, e.g. `entry_count`. Listed per endpoint below. |
+
+Validation failures (status **422**) use the same shape with `code: "validation_error"`, `field` set to the first bad input, and an `errors` array with every problem.
+
+| Status | When |
+| --- | --- |
+| 200 | OK |
+| 201 | Created (POST) |
+| 204 | Deleted, empty body |
+| 404 | `code: "not_found"` — the id does not exist |
+| 409 | A business rule blocked the change (codes listed per endpoint) |
+| 422 | Bad input |
+
+---
+
+## Health
+
+### `GET /api/health`
+
+No body. Use it to show the "Gemini key not set" label in the voice panel header.
+
+```json
+{
+  "status": "ok",
+  "db": "ok",
+  "ai_engine": "parser",
+  "gemini_key_set": false,
+  "version": "0.2.0"
+}
+```
+
+`ai_engine` is `"gemini"` when a key is set, otherwise `"parser"`. `status` becomes `"degraded"` if the database is unreachable.
+
+---
+
+## Meta (call once on app load)
+
+### `GET /api/meta`
+
+No parameters. One call that returns everything the UI needs to boot.
+
+```json
+{
+  "today": "2026-11-28",
+  "default_account_id": 1,
+  "ai_engine": "parser",
+  "gemini_key_set": false,
+  "accounts": [
+    {
+      "id": 1, "name": "Cash", "type": "CASH",
+      "opening": 6200, "balance": 4275, "is_owed": false, "is_default": true,
+      "bill_day": null, "due_day": null, "autopay": false,
+      "keywords": ["cash", "in hand", "ரொக்கம்", "கையில", "காசு", "கேஷ்", "பணமாக"]
+    },
+    {
+      "id": 2, "name": "Canara Bank", "type": "BANK",
+      "opening": 22000, "balance": 40940, "is_owed": false, "is_default": false,
+      "bill_day": null, "due_day": null, "autopay": false,
+      "keywords": ["bank", "canara", "upi", "gpay", "google pay", "phonepe", "paytm", "வங்கி", "கனரா", "பேங்க்", "ஜிபே"]
+    },
+    {
+      "id": 3, "name": "HDFC Card", "type": "CREDIT_CARD",
+      "opening": -6400, "balance": -8000, "is_owed": true, "is_default": false,
+      "bill_day": 5, "due_day": 25, "autopay": false,
+      "keywords": ["card", "hdfc", "credit", "கார்டு", "கிரெடிட்"]
+    }
+  ],
+  "categories": [
+    { "id": 1, "kind": "EXPENSE", "name": "Food & dining", "color": "--c2", "sort_order": 0,
+      "keywords": ["lunch", "dinner", "breakfast", "food", "tea", "coffee", "snack", "hotel", "meal", "tiffin", "biryani", "சாப்பாடு", "உணவு", "டீ", "காபி", "டிபன்"] },
+    { "id": 2, "kind": "EXPENSE", "name": "Groceries", "color": "--c3", "sort_order": 1, "keywords": ["..."] },
+    { "id": 3, "kind": "EXPENSE", "name": "Vegetables & fruits", "color": "--c8", "sort_order": 2, "keywords": ["..."] },
+    { "id": 4, "kind": "EXPENSE", "name": "Milk & dairy", "color": "--c6", "sort_order": 3, "keywords": ["..."] },
+    { "id": 5, "kind": "EXPENSE", "name": "House rent", "color": "--c1", "sort_order": 4, "keywords": ["..."] },
+    { "id": 6, "kind": "EXPENSE", "name": "Bills & utilities", "color": "--c4", "sort_order": 5, "keywords": ["..."] },
+    { "id": 7, "kind": "EXPENSE", "name": "Travel", "color": "--c1", "sort_order": 6, "keywords": ["..."] },
+    { "id": 8, "kind": "EXPENSE", "name": "Fuel", "color": "--c7", "sort_order": 7, "keywords": ["..."] },
+    { "id": 9, "kind": "EXPENSE", "name": "Medical", "color": "--c5", "sort_order": 8, "keywords": ["..."] },
+    { "id": 10, "kind": "EXPENSE", "name": "Education", "color": "--c2", "sort_order": 9, "keywords": ["..."] },
+    { "id": 11, "kind": "EXPENSE", "name": "Shopping", "color": "--c3", "sort_order": 10, "keywords": ["..."] },
+    { "id": 12, "kind": "EXPENSE", "name": "Clothes", "color": "--c8", "sort_order": 11, "keywords": ["..."] },
+    { "id": 13, "kind": "EXPENSE", "name": "Household items", "color": "--c6", "sort_order": 12, "keywords": ["..."] },
+    { "id": 14, "kind": "EXPENSE", "name": "Personal care", "color": "--c4", "sort_order": 13, "keywords": ["..."] },
+    { "id": 15, "kind": "EXPENSE", "name": "Gift & donation", "color": "--c7", "sort_order": 14, "keywords": ["..."] },
+    { "id": 16, "kind": "EXPENSE", "name": "EMI & loan payments", "color": "--c5", "sort_order": 15, "keywords": ["..."] },
+    { "id": 17, "kind": "EXPENSE", "name": "Insurance", "color": "--c1", "sort_order": 16, "keywords": ["..."] },
+    { "id": 18, "kind": "EXPENSE", "name": "Taxes", "color": "--c2", "sort_order": 17, "keywords": ["..."] },
+    { "id": 19, "kind": "EXPENSE", "name": "Entertainment", "color": "--c3", "sort_order": 18, "keywords": ["..."] },
+    { "id": 20, "kind": "EXPENSE", "name": "Repairs & maintenance", "color": "--c8", "sort_order": 19, "keywords": ["..."] },
+    { "id": 21, "kind": "EXPENSE", "name": "Bank charges", "color": "--c6", "sort_order": 20, "keywords": ["..."] },
+    { "id": 22, "kind": "EXPENSE", "name": "Other expenses", "color": "--ink-2", "sort_order": 21, "keywords": ["..."] },
+    { "id": 23, "kind": "INCOME", "name": "Salary", "color": "--c1", "sort_order": 22, "keywords": ["..."] },
+    { "id": 24, "kind": "INCOME", "name": "Pension", "color": "--c3", "sort_order": 23, "keywords": ["..."] },
+    { "id": 25, "kind": "INCOME", "name": "Interest", "color": "--c2", "sort_order": 24, "keywords": ["..."] },
+    { "id": 26, "kind": "INCOME", "name": "Government benefit", "color": "--c5", "sort_order": 25, "keywords": ["..."] },
+    { "id": 27, "kind": "INCOME", "name": "Gift received", "color": "--c4", "sort_order": 26, "keywords": ["..."] },
+    { "id": 28, "kind": "INCOME", "name": "Refund & cashback", "color": "--c6", "sort_order": 27, "keywords": ["..."] },
+    { "id": 29, "kind": "INCOME", "name": "Sold items", "color": "--c7", "sort_order": 28, "keywords": ["..."] },
+    { "id": 30, "kind": "INCOME", "name": "Other income", "color": "--c8", "sort_order": 29, "keywords": ["..."] }
+  ]
+}
+```
+
+Notes
+- `color` is the CSS variable name from the prototype (`--c2`), use it as `var(--c2)`.
+- 30 categories are seeded: ids 1–22 are `EXPENSE`, 23–30 are `INCOME`, in this order. They are already sorted. Filter by `kind` for the Add-entry dropdown (expense categories for an expense, income for income).
+- Ids are integers assigned by the database. **Do not hard-code them.** The prototype used slugs like `cash` and `food`; the API uses `1`, `2`, `3`.
+
+---
+
+## Accounts
+
+The account object (same in every accounts response):
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `id` | int | |
+| `name` | string | unique in the book, ignoring case; any language, stored as sent |
+| `type` | enum | `CASH`, `BANK`, `DEBIT_CARD`, `UPI`, `CREDIT_CARD`, `LOAN`, `INVESTMENT`, `OTHER` |
+| `opening` | number | rupees; negative for card/loan |
+| `balance` | number | rupees today = opening + income − expense |
+| `is_owed` | bool | true for `CREDIT_CARD` and `LOAN`; show balance as "due" |
+| `is_default` | bool | exactly one account is true |
+| `bill_day`, `due_day` | int or null | 1–31, credit cards only |
+| `autopay` | bool | credit cards only |
+| `keywords` | string[] | voice matching; ignore in UI |
+
+### `GET /api/accounts`
+
+No parameters. Returns the same array as `meta.accounts`, with current balances. Use it to refresh the Accounts screen after a change.
+
+```json
+[
+  { "id": 1, "name": "Cash", "type": "CASH", "opening": 6200, "balance": 4275, "is_owed": false, "is_default": true, "...": "..." },
+  { "id": 2, "name": "Canara Bank", "type": "BANK", "opening": 22000, "balance": 40940, "is_owed": false, "is_default": false, "...": "..." },
+  { "id": 3, "name": "HDFC Card", "type": "CREDIT_CARD", "opening": -6400, "balance": -8000, "is_owed": true, "is_default": false, "...": "..." }
+]
+```
+
+### `POST /api/accounts` — add account
+
+Request body (the same body is used for PUT):
+
+| Field | Required | Notes |
+| --- | --- | --- |
+| `name` | yes | 1–60 chars, trimmed |
+| `type` | no, default `CASH` | one of the enum values above. Leave it out for a cash account; on PUT, leaving it out keeps the current type. |
+| `opening` | no, default 0 | **Always send a positive number.** For `CREDIT_CARD`/`LOAN` it means "amount owed" and the server stores it negative. |
+| `is_default` | no, default false | `true` makes this the default and clears the old one |
+| `bill_day`, `due_day`, `autopay` | no | kept only when `type` is `CREDIT_CARD`; ignored otherwise |
+| `keywords` | no | leave it out; the server derives them from the name |
+
+Example: a second cash account (only the name is needed)
+
+```json
+POST /api/accounts
+{ "name": "Kitchen box" }
+
+→ 201
+{ "id": 4, "name": "Kitchen box", "type": "CASH", "opening": 0, "balance": 0,
+  "is_owed": false, "is_default": false, "bill_day": null, "due_day": null, "autopay": false, "keywords": ["kitchen", "box"] }
+```
+
+Example: a bank account
+
+```json
+POST /api/accounts
+{ "name": "SBI Savings", "type": "BANK", "opening": 15000 }
+```
+
+```json
+201 Created
+{
+  "id": 4, "name": "SBI Savings", "type": "BANK",
+  "opening": 15000, "balance": 15000, "is_owed": false, "is_default": false,
+  "bill_day": null, "due_day": null, "autopay": false, "keywords": ["sbi", "savings"]
+}
+```
+
+Example: a credit card, user typed "3000 owed"
+
+```json
+POST /api/accounts
+{ "name": "ICICI Card", "type": "CREDIT_CARD", "opening": 3000, "bill_day": 10, "due_day": 28, "autopay": true }
+```
+
+```json
+201 Created
+{ "id": 5, "name": "ICICI Card", "type": "CREDIT_CARD", "opening": -3000, "balance": -3000, "is_owed": true,
+  "is_default": false, "bill_day": 10, "due_day": 28, "autopay": true, "keywords": ["icici", "card"] }
+```
+
+Errors
+
+| Status | `code` | When | Extra |
+| --- | --- | --- | --- |
+| 409 | `duplicate_name` | name already used (case-insensitive) | `field: "name"` |
+| 422 | `validation_error` | empty name, unknown type, negative opening, day outside 1–31 | `field` |
+
+### `PUT /api/accounts/{id}` — edit account
+
+Same body as POST. Send the **full** object, not just the changed field. For a card or loan, `opening` is again the positive amount owed.
+
+```json
+PUT /api/accounts/2
+{ "name": "Canara Savings", "type": "BANK", "opening": 22000, "is_default": false }
+```
+
+```json
+200 OK
+{ "id": 2, "name": "Canara Savings", "type": "BANK",
+  "opening": 22000, "balance": 40940, "is_owed": false, "is_default": false,
+  "bill_day": null, "due_day": null, "autopay": false, "keywords": ["canara", "savings", "கனரா"] }
+```
+
+`balance` in the response is "balance today, after all entries", which the edit form shows.
+
+Errors
+
+| Status | `code` | When | Extra |
+| --- | --- | --- | --- |
+| 404 | `not_found` | no such id | |
+| 409 | `duplicate_name` | renamed to another account's name | `field: "name"` |
+| 409 | `default_required` | tried to set `is_default: false` on the current default. To move the default, set `is_default: true` on another account instead. | `field: "is_default"` |
+| 422 | `validation_error` | bad input | `field` |
+
+### `DELETE /api/accounts/{id}` — delete account
+
+No body.
+
+```
+DELETE /api/accounts/4
+→ 204 No Content
+```
+
+If the deleted account was the default, the oldest remaining account becomes default. Re-fetch `/api/accounts` after a delete.
+
+Errors
+
+| Status | `code` | When | Extra |
+| --- | --- | --- | --- |
+| 404 | `not_found` | no such id | |
+| 409 | `account_in_use` | entries still use the account | `entry_count` — show it: "HDFC Card still has 4 entries" |
+| 409 | `last_account` | it is the only account left | |
+
+```json
+409 Conflict
+{ "detail": "'HDFC Card' still has 4 entries. Move or delete them first.", "code": "account_in_use", "entry_count": 4 }
+```
+
+---
+
+## Transactions (entries)
+
+The entry object (same in every transactions response):
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `id` | int | |
+| `type` | enum | `EXPENSE` or `INCOME` |
+| `amount` | number | rupees, always positive |
+| `account_id` | int | id from `meta.accounts` |
+| `category_id` | int | id from `meta.categories`; its `kind` always equals `type` |
+| `date` | string | `"2026-11-28"` |
+| `note` | string | may be `""` |
+| `source` | enum | `AI_SPEECH` (spoken), `AI_TEXT` (typed in the voice panel), `FORM` (add form). Drives the small "how it was added" tag on each row. |
+| `ai_request_id` | int or null | set when saved from a voice card |
+| `created_at` | string | server timestamp |
+
+Look up the account and category names from the `/api/meta` lists by id; the entry carries only ids.
+
+### `GET /api/transactions` — Entries list with filters and totals
+
+Query parameters, all optional:
+
+| Param | Values | Default | Notes |
+| --- | --- | --- | --- |
+| `period` | `today`, `yesterday`, `week`, `prevWeek`, `month`, `lastMonth`, `all`, `custom` | `month` | Same names as the prototype. Weeks start Monday. |
+| `from`, `to` | `YYYY-MM-DD` | | Giving either one switches to `custom`. If swapped, the server fixes the order. Missing `from` = 1st of this month, missing `to` = today. |
+| `account_id` | int | | one account |
+| `category_id` | int | | one category |
+| `type` | `EXPENSE`, `INCOME` | | the All / Expense / Income switch |
+| `limit` | 1–1000 | 500 | page size |
+| `offset` | ≥ 0 | 0 | |
+
+Example: this week, Cash only
+
+```
+GET /api/transactions?period=week&account_id=1
+```
+
+```json
+200 OK
+{
+  "range": { "from": "2026-11-23", "to": "2026-11-28" },
+  "totals": { "income": 0, "expense": 830, "net": -830 },
+  "count": 10,
+  "items": [
+    { "id": 2, "type": "EXPENSE", "amount": 20, "account_id": 1, "category_id": 1, "date": "2026-11-28",
+      "note": "Tea", "source": "AI_SPEECH", "ai_request_id": null, "created_at": "2026-11-28T10:26:01" },
+    { "id": 1, "type": "EXPENSE", "amount": 30, "account_id": 1, "category_id": 4, "date": "2026-11-28",
+      "note": "Morning milk", "source": "AI_SPEECH", "ai_request_id": null, "created_at": "2026-11-28T10:26:01" }
+  ]
+}
+```
+
+Notes
+- `range` is the date range actually used. Show it above the totals ("23 Nov – 28 Nov"). For `period=all` both values are `null`.
+- `totals` and `count` cover **everything that matches the filters**, not just the current page. `net` = income − expense ("left over").
+- Items come newest first (date desc, then id desc). Group them by `date` on the client for the day headers; the daily spend total is the sum of `EXPENSE` items in that group.
+
+Errors
+
+| Status | `code` | When |
+| --- | --- | --- |
+| 422 | `validation_error` | unknown `period` (`field: "period"`), bad date format, bad `type` |
+
+### `POST /api/transactions` — add entry (form or confirmed voice card)
+
+| Field | Required | Notes |
+| --- | --- | --- |
+| `type` | yes | `EXPENSE` or `INCOME` |
+| `amount` | yes | rupees, > 0 and ≤ 1,00,00,000 |
+| `account_id` | yes | must exist |
+| `category_id` | yes | must exist and its `kind` must equal `type` |
+| `date` | yes | `YYYY-MM-DD` |
+| `note` | no, default `""` | ≤ 200 chars, trimmed |
+| `source` | no, default `FORM` | send `AI_SPEECH` or `AI_TEXT` when saving a voice card |
+| `ai_request_id` | no | the `request_id` returned by `POST /api/ai`; marks that request CONFIRMED (or EDITED if the user corrected the card) and links the two |
+
+```json
+POST /api/transactions
+{ "type": "EXPENSE", "amount": 200, "account_id": 1, "category_id": 1, "date": "2026-11-28", "note": "Lunch", "source": "AI_SPEECH" }
+```
+
+```json
+201 Created
+{ "id": 35, "type": "EXPENSE", "amount": 200, "account_id": 1, "category_id": 1, "date": "2026-11-28",
+  "note": "Lunch", "source": "AI_SPEECH", "ai_request_id": null, "created_at": "2026-11-28T11:27:26" }
+```
+
+Account balances change immediately; re-fetch `/api/accounts` or `/api/summary` if they are on screen.
+
+Errors
+
+| Status | `code` | When | `field` |
+| --- | --- | --- | --- |
+| 422 | `validation_error` | missing field, amount ≤ 0 or too large, bad date | the field |
+| 422 | `unknown_account` | `account_id` does not exist | `account_id` |
+| 422 | `unknown_category` | `category_id` does not exist | `category_id` |
+| 422 | `category_kind_mismatch` | e.g. `INCOME` entry with the Food category | `category_id` |
+| 422 | `unknown_request` | `ai_request_id` does not exist | `ai_request_id` |
+
+```json
+422
+{ "detail": "'Food & dining' is an expense category and cannot be used for an income entry.", "code": "category_kind_mismatch", "field": "category_id" }
+```
+
+### `PUT /api/transactions/{id}` — edit entry
+
+Same body and same validation as POST. Send the full object. `ai_request_id` is ignored on edit.
+
+```json
+PUT /api/transactions/35
+{ "type": "EXPENSE", "amount": 250, "account_id": 2, "category_id": 1, "date": "2026-11-28", "note": "Lunch", "source": "AI_SPEECH" }
+```
+
+```json
+200 OK
+{ "id": 35, "type": "EXPENSE", "amount": 250, "account_id": 2, "category_id": 1, "date": "2026-11-28",
+  "note": "Lunch", "source": "AI_SPEECH", "ai_request_id": null, "created_at": "2026-11-28T11:27:26" }
+```
+
+404 `not_found` when the id does not exist, plus the same 422 codes as POST.
+
+### `DELETE /api/transactions/{id}` — delete or undo
+
+```
+DELETE /api/transactions/35               (delete from the Entries list)
+DELETE /api/transactions/35?reason=undo   (the voice panel's "undo" within 10 seconds)
+→ 204 No Content
+```
+
+`reason=undo` also marks the linked voice request as UNDONE in the usage log. Otherwise the two calls behave the same. 404 `not_found` if already deleted.
+
+---
+
+## Summary (Home screen)
+
+### `GET /api/summary` — one call for the whole Home screen
+
+Query parameters: `period`, `from`, `to`, exactly as in `GET /api/transactions` (default `month`).
+
+```
+GET /api/summary?period=month
+```
+
+```json
+200 OK
+{
+  "range": { "from": "2026-11-01", "to": "2026-11-28" },
+  "income": 25000,
+  "expense": 9585,
+  "left": 15415,
+  "by_category": [
+    { "id": 2, "amount": 4200, "share": 43.8 },
+    { "id": 8, "amount": 1860, "share": 19.4 },
+    { "id": 6, "amount": 1100, "share": 11.5 },
+    { "id": 1, "amount": 850, "share": 8.9 }
+  ],
+  "by_account": [
+    { "id": 2, "amount": 6060, "share": 63.2 },
+    { "id": 1, "amount": 1925, "share": 20.1 },
+    { "id": 3, "amount": 1600, "share": 16.7 }
+  ],
+  "balances": [
+    { "account_id": 1, "balance": 4275, "is_owed": false },
+    { "account_id": 2, "balance": 40940, "is_owed": false },
+    { "account_id": 3, "balance": -8000, "is_owed": true }
+  ],
+  "recent": [
+    { "id": 2, "type": "EXPENSE", "amount": 20, "account_id": 1, "category_id": 1, "date": "2026-11-28", "note": "Tea", "source": "AI_SPEECH", "ai_request_id": null, "created_at": "..." },
+    { "id": 1, "type": "EXPENSE", "amount": 30, "account_id": 1, "category_id": 4, "date": "2026-11-28", "note": "Morning milk", "source": "AI_SPEECH", "ai_request_id": null, "created_at": "..." }
+  ]
+}
+```
+
+| Field | What to show |
+| --- | --- |
+| `range` | the dates in use, above the totals |
+| `expense` | the big "spent" number |
+| `income`, `left` | the two smaller numbers; `left` = income − expense and can be negative |
+| `by_category` | the **Spending by category** table: `id` is a `category_id`, `amount` in rupees, `share` is percent of `expense` (draw the small bar from it). Only categories with spending, biggest first. The total row is `expense`. |
+| `by_account` | the **Spending by account** table, same shape with `account_id`s. |
+| `balances` | every account's balance **today**, not limited to the period. `is_owed` true → show as "₹8,000 due". |
+| `recent` | the 8 newest entries across all time, same shape as `/api/transactions` items. |
+
+Notes
+- Look up names and colours by id in the lists from `/api/meta` (`categories[].color` is the CSS variable for the table bar).
+- Shares are rounded to one decimal and may sum to 99.9 or 100.1.
+- When the period has no entries, `expense`, `income` and `left` are `0` and both tables are empty arrays.
+
+Errors: 422 `validation_error` with `field: "period"` for an unknown period name.
+
+---
+
+## Voice (the AI panel)
+
+The loop, from the frontend's point of view:
+
+1. User speaks or types. Send the text to `POST /api/ai`.
+2. The reply is one of four `action`s. Speak `speak_text` and render:
+   - `ask`: show the question and the `options` as big buttons; send the user's answer back with the same `request_id` and the returned `card` as `pending`.
+   - `confirm`: show the card. "Yes" → `POST /api/transactions` with the card plus `source` and `ai_request_id`. "No" → `PATCH /api/ai-requests/{id}` with `CANCELLED`. Anything else ("make it 250") → send it to `POST /api/ai` again with the same `request_id` and the card as `pending`; you get a new `confirm`.
+   - `answer`: speak it, show `answer.amount` and the `breakdown` as a small chart.
+   - `error`: speak it. On the second `not_understood` in a row, offer the form and `PATCH` the request to `FAILED`.
+3. After a save, keep the entry id for 10 seconds. "Undo" → `DELETE /api/transactions/{id}?reason=undo`.
+
+Yes / no / undo / close words are recognised on the frontend (as in the prototype), not by the server.
+
+### `POST /api/ai`
+
+| Field | Required | Notes |
+| --- | --- | --- |
+| `text` | yes | what was spoken or typed, 1–500 chars |
+| `mode` | no, default `speech` | `speech` or `text`; only used for the usage log |
+| `lang` | no, default `en` | app language for the reply: `en` or `ta`. Replies always come in this language, whatever language was spoken. |
+| `request_id` | follow-ups only | the id from the previous reply, so one spoken sentence with its follow-ups is one row in the log |
+| `pending` | follow-ups only | the `card` from the previous reply, unchanged |
+| `history` | no | earlier turns `[{"role": "user"|"assistant", "text": "..."}]`; used by Gemini, ignored by the parser |
+
+Response fields (always present: `action`, `request_id`, `engine`, `speak_text`):
+
+| Field | When | Meaning |
+| --- | --- | --- |
+| `engine` | always | `parser` (no key), `gemini` or `gemma` |
+| `card` | ask, confirm | the entry so far: `type`, `amount`, `account_id`, `category_id`, `date`, `note`; unknown fields are `null` |
+| `missing` | ask | `amount`, `account` or `category`, asked in that order, one at a time |
+| `options` | ask | `[{id, label}]` for account/category questions, labels in the app language; empty for `amount` |
+| `unusual`, `usual_amount` | confirm | `true` when amount > 10× the category's usual (median) amount; show a warning on the card. `speak_text` already starts with the extra check. |
+| `answer` | answer | `metric` (`total_expense`, `total_income`, `balance`), `period`, `range`, `amount`, `account_id`, `category_id`, `breakdown` (top 5 categories `[{id, amount, share}]`, for total_expense only) |
+| `error_code` | error | `not_understood` or `ai_busy` |
+
+The server never saves anything from this call. The card's ids are already validated: they exist and the category's kind matches the type.
+
+#### Example: a complete sentence
+
+```json
+POST /api/ai
+{ "text": "Lunch 200 rupees, paid in cash", "mode": "speech", "lang": "en" }
+```
+
+```json
+200 OK
+{
+  "action": "confirm", "request_id": 7, "engine": "parser",
+  "speak_text": "two hundred rupees, Food, from Cash, today. Shall I save it?",
+  "card": { "type": "EXPENSE", "amount": 200, "account_id": 1, "category_id": 1, "date": "2026-11-28", "note": "Lunch" },
+  "missing": null, "options": [], "unusual": false, "usual_amount": 180, "answer": null, "error_code": null
+}
+```
+
+User says yes:
+
+```json
+POST /api/transactions
+{ "type": "EXPENSE", "amount": 200, "account_id": 1, "category_id": 1, "date": "2026-11-28", "note": "Lunch", "source": "AI_SPEECH", "ai_request_id": 7 }
+```
+
+#### Example: a follow-up
+
+```json
+POST /api/ai
+{ "text": "Lunch 200", "mode": "speech", "lang": "en" }
+```
+
+```json
+{
+  "action": "ask", "request_id": 8, "engine": "parser", "missing": "account",
+  "speak_text": "Which account? Cash, Canara Bank or HDFC Card",
+  "card": { "type": "EXPENSE", "amount": 200, "account_id": null, "category_id": 1, "date": "2026-11-28", "note": "Lunch" },
+  "options": [ { "id": 1, "label": "Cash" }, { "id": 2, "label": "Canara Bank" }, { "id": 3, "label": "HDFC Card" } ]
+}
+```
+
+User says "cash" (or taps the button; send the label or the word, the server matches it):
+
+```json
+POST /api/ai
+{ "text": "cash", "mode": "speech", "lang": "en", "request_id": 8,
+  "pending": { "type": "EXPENSE", "amount": 200, "account_id": null, "category_id": 1, "date": "2026-11-28", "note": "Lunch" } }
+```
+
+```json
+{ "action": "confirm", "request_id": 8, "engine": "parser",
+  "speak_text": "two hundred rupees, Food, from Cash, today. Shall I save it?",
+  "card": { "type": "EXPENSE", "amount": 200, "account_id": 1, "category_id": 1, "date": "2026-11-28", "note": "Lunch" },
+  "unusual": false, "usual_amount": 180 }
+```
+
+#### Example: a correction after the confirm card
+
+Send the confirm card back as `pending` with the correction. The reply is a new `confirm`; the old card should be marked "Changed" in the conversation.
+
+```json
+{ "text": "make it 250", "mode": "speech", "lang": "en", "request_id": 8, "pending": { "...the confirm card..." } }
+→ { "action": "confirm", "card": { "amount": 250, "account_id": 1, "category_id": 1, "..." : "..." }, "speak_text": "two hundred fifty rupees, Food, from Cash, today. Shall I save it?" }
+```
+
+#### Example: unusual amount
+
+```json
+{ "text": "milk 3000 cash", "lang": "en" }
+→ { "action": "confirm", "unusual": true, "usual_amount": 30,
+    "speak_text": "That's three thousand rupees. Is that right? three thousand rupees, Milk, from Cash, today. Shall I save it?" }
+```
+
+#### Example: a question, Tamil app language
+
+```json
+{ "text": "இந்த மாதம் எவ்வளவு செலவு?", "mode": "speech", "lang": "ta" }
+```
+
+```json
+{
+  "action": "answer", "request_id": 9, "engine": "parser",
+  "speak_text": "இந்த மாதம் 9785 ரூபாய் செலவு.",
+  "answer": { "metric": "total_expense", "period": "month", "range": { "from": "2026-11-01", "to": "2026-11-28" },
+              "amount": 9785, "account_id": null, "category_id": null,
+              "breakdown": [ { "id": 2, "amount": 4200, "share": 42.9 }, { "id": 8, "amount": 1860, "share": 19.0 } ] }
+}
+```
+
+Balance questions ("What is my cash balance?") return `metric: "balance"` with `account_id` and `amount`; for a card the amount is negative and `speak_text` says "You owe …".
+
+#### Example: not understood
+
+```json
+{ "text": "hello there", "lang": "en" }
+→ { "action": "error", "error_code": "not_understood", "request_id": 10, "speak_text": "Sorry, I didn't catch that. Please say it again." }
+```
+
+Errors: 422 `validation_error` for empty text, `lang` outside `en`/`ta`, or `mode` outside `speech`/`text`.
+
+---
+
+## Usage log (Settings)
+
+### `GET /api/ai-requests?limit=50`
+
+Newest first. One row per spoken sentence including its follow-ups.
+
+```json
+[
+  { "id": 9, "at": "2026-11-28T12:40:11", "mode": "SPEECH", "lang": "ta", "action": "fetch", "outcome": "ANSWERED",
+    "followups": 0, "edited": false, "engine": "parser", "latency_ms": 4, "transaction_id": null },
+  { "id": 8, "at": "2026-11-28T12:39:50", "mode": "SPEECH", "lang": "en", "action": "create", "outcome": "CONFIRMED",
+    "followups": 1, "edited": false, "engine": "parser", "latency_ms": 3, "transaction_id": 36 }
+]
+```
+
+| Field | Values |
+| --- | --- |
+| `mode` | `SPEECH`, `TEXT` |
+| `lang` | script of what was spoken: `en`, `ta`, `mixed` (not the app language) |
+| `action` | `create`, `fetch`, `unknown`, or `null` |
+| `outcome` | `PENDING` → `CONFIRMED`, `EDITED`, `CANCELLED`, `FAILED`, `ANSWERED`, `UNDONE` |
+| `followups` | how many extra turns the sentence needed |
+
+Outcomes are set by the server for ANSWERED, CONFIRMED, EDITED and UNDONE. The frontend reports the other two:
+
+### `PATCH /api/ai-requests/{id}`
+
+```json
+{ "outcome": "CANCELLED" }          // user said no
+{ "outcome": "FAILED", "followups": 1 }   // not understood twice, form offered
+```
+
+Returns the updated row. 404 `not_found`; 422 for any other outcome value.
+
+---
+
+## Admin
+
+### `POST /api/admin/reset` — Settings › Load sample data
+
+No body. Deletes every entry, account, category and log row, then loads the sample book dated from today. **This is the only way sample entries get into the book**: a fresh server has just the Cash account and the 30 categories, so call this once before a demo or before running the rest of this collection.
+
+```json
+200 OK
+{ "status": "reset", "accounts": 3, "categories": 30, "transactions": 34, "ai_requests": 0 }
+```
+
+Re-fetch `/api/meta` afterwards: ids are reassigned. Returns 403 `reset_disabled` on a production server that has not set `ALLOW_RESET=true`.

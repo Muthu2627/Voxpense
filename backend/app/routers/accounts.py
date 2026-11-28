@@ -1,0 +1,160 @@
+"""Accounts: list, create, edit, delete.
+
+Rules (from the prototype, section 8 of the planning notes):
+  - Names are unique within the book, ignoring case.
+  - Credit card and loan accounts are entered as "amount owed" (positive) and
+    stored as a negative opening balance.
+  - Exactly one account is the default at any time.
+  - An account cannot be deleted while entries use it (409 with the count),
+    and the last account can never be deleted.
+"""
+
+from __future__ import annotations
+
+import re
+
+from fastapi import APIRouter, Depends, Response, status
+from sqlalchemy import func, select, update
+from sqlalchemy.orm import Session
+
+from ..db import get_db
+from ..errors import ApiError, not_found
+from ..ledger import account_out, accounts_with_balances, balances_paise
+from ..models import OWED_TYPES, Account, Transaction
+from ..schemas import AccountIn, AccountOut, paise
+
+router = APIRouter(prefix="/api/accounts", tags=["accounts"])
+
+
+# --- helpers -----------------------------------------------------------------
+
+
+def _find(db: Session, account_id: int) -> Account:
+    account = db.get(Account, account_id)
+    if account is None:
+        raise not_found("Account", account_id)
+    return account
+
+
+def _assert_unique_name(db: Session, name: str, exclude_id: int | None = None) -> None:
+    stmt = select(Account.id).where(func.lower(Account.name) == name.lower())
+    if exclude_id is not None:
+        stmt = stmt.where(Account.id != exclude_id)
+    if db.scalar(stmt) is not None:
+        raise ApiError(409, f"An account named '{name}' already exists.", "duplicate_name", field="name")
+
+
+def _opening_paise(body: AccountIn) -> int:
+    # The user types the amount owed as a positive number; we store owed money as negative.
+    value = paise(body.opening)
+    return -value if body.type in OWED_TYPES else value
+
+
+def _derive_keywords(body: AccountIn) -> list[str]:
+    """Words the voice parser can match. 'SBI Savings' -> ['sbi', 'savings'].""" 
+    if body.keywords is not None:
+        return [k.strip().lower() for k in body.keywords if k.strip()]
+    words: list[str] = []
+    for w in re.split(r"[\s,/()-]+", body.name.lower()):
+        if len(w) >= 2 and w not in words:
+            words.append(w)
+    return words
+
+
+def _clear_other_defaults(db: Session, keep_id: int | None) -> None:
+    stmt = update(Account).values(is_default=False)
+    if keep_id is not None:
+        stmt = stmt.where(Account.id != keep_id)
+    db.execute(stmt)
+
+
+def _apply(account: Account, body: AccountIn) -> None:
+    account.name = body.name
+    account.type = body.type
+    account.opening_paise = _opening_paise(body)
+    is_card = body.type.value == "CREDIT_CARD"
+    account.bill_day = body.bill_day if is_card else None
+    account.due_day = body.due_day if is_card else None
+    account.autopay = body.autopay if is_card else False
+    account.keywords = _derive_keywords(body)
+
+
+# --- routes ------------------------------------------------------------------
+
+
+@router.get("", response_model=list[AccountOut])
+def list_accounts(db: Session = Depends(get_db)) -> list[AccountOut]:
+    """Every account with its balance today."""
+    return accounts_with_balances(db)
+
+
+@router.post("", response_model=AccountOut, status_code=status.HTTP_201_CREATED)
+def create_account(body: AccountIn, db: Session = Depends(get_db)) -> AccountOut:
+    _assert_unique_name(db, body.name)
+    account = Account()
+    _apply(account, body)
+
+    no_accounts_yet = db.scalar(select(func.count(Account.id))) == 0
+    account.is_default = body.is_default or no_accounts_yet
+    db.add(account)
+    db.flush()  # get the id before clearing the other defaults
+    if account.is_default:
+        _clear_other_defaults(db, keep_id=account.id)
+    db.commit()
+    db.refresh(account)
+    # A brand-new account has no entries, so its balance equals its opening balance.
+    return account_out(account, account.opening_paise)
+
+
+@router.put("/{account_id}", response_model=AccountOut)
+def update_account(account_id: int, body: AccountIn, db: Session = Depends(get_db)) -> AccountOut:
+    account = _find(db, account_id)
+    _assert_unique_name(db, body.name, exclude_id=account.id)
+    if "type" not in body.model_fields_set:
+        # The schema default (CASH) is for new accounts; an edit that leaves
+        # `type` out must not silently turn a bank account into cash.
+        body.type = account.type
+
+    if account.is_default and not body.is_default:
+        raise ApiError(
+            409,
+            "This is the default account. Choose another account as default instead of unticking this one.",
+            "default_required",
+            field="is_default",
+        )
+
+    _apply(account, body)
+    if body.is_default and not account.is_default:
+        _clear_other_defaults(db, keep_id=account.id)
+        account.is_default = True
+    db.commit()
+    db.refresh(account)
+    return account_out(account, balances_paise(db)[account.id])
+
+
+@router.delete("/{account_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_account(account_id: int, db: Session = Depends(get_db)) -> Response:
+    account = _find(db, account_id)
+
+    entry_count = db.scalar(select(func.count(Transaction.id)).where(Transaction.account_id == account.id)) or 0
+    if entry_count:
+        raise ApiError(
+            409,
+            f"'{account.name}' still has {entry_count} entries. Move or delete them first.",
+            "account_in_use",
+            entry_count=entry_count,
+        )
+
+    total = db.scalar(select(func.count(Account.id))) or 0
+    if total <= 1:
+        raise ApiError(409, "The book needs at least one account.", "last_account")
+
+    was_default = account.is_default
+    db.delete(account)
+    db.flush()
+    if was_default:
+        # Hand the default to the oldest remaining account.
+        next_id = db.scalar(select(Account.id).order_by(Account.id).limit(1))
+        db.execute(update(Account).where(Account.id == next_id).values(is_default=True))
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
