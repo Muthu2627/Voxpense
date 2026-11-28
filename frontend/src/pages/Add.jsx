@@ -1,49 +1,20 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createTransaction, getMeta } from "../api/index.js";
 import Alert from "../components/Alert.jsx";
 import DatePicker from "../components/DatePicker.jsx";
 import Dropdown from "../components/Dropdown.jsx";
+import PageLoader from "../components/PageLoader.jsx";
+import Required from "../components/Required.jsx";
+import useAutoClear from "../hooks/useAutoClear.js";
+import { accountLabel } from "../utils/accounts.js";
 import { todayISO } from "../utils/date.js";
 import { accountIcon, categoryIcon } from "../utils/icons.js";
+import { cleanAmount } from "../utils/money.js";
 
 const TYPES = [
   { value: "EXPENSE", label: "Expense" },
   { value: "INCOME", label: "Income" },
 ];
-
-const ACCOUNT_TYPE_NAMES = {
-  CASH: "Cash",
-  BANK: "Bank",
-  DEBIT_CARD: "Debit card",
-  UPI: "UPI",
-  CREDIT_CARD: "Credit card",
-  LOAN: "Loan",
-  INVESTMENT: "Investment",
-  OTHER: "Other",
-};
-
-// Keep only digits and one decimal point with at most two decimals.
-function cleanAmount(text) {
-  const [whole, ...rest] = text.replace(/[^\d.]/g, "").split(".");
-  return rest.length ? `${whole}.${rest.join("").slice(0, 2)}` : whole;
-}
-
-const SUCCESS_HIDE_MS = 5000; // the success message removes itself after this long
-
-// Star shown next to the label of a mandatory field. Hidden from screen
-// readers, which are told through aria-required on the field itself.
-function Required() {
-  return (
-    <span className="req" aria-hidden="true">
-      *
-    </span>
-  );
-}
-
-function accountLabel({ name, type }) {
-  const typeName = ACCOUNT_TYPE_NAMES[type] ?? type;
-  return name === typeName ? name : `${name} · ${typeName}`;
-}
 
 export default function Add() {
   const [meta, setMeta] = useState(null); // { accounts, categories } once loaded
@@ -77,11 +48,8 @@ export default function Add() {
   }, []);
 
   // the success message removes itself after a few seconds
-  useEffect(() => {
-    if (!savedMessage) return undefined;
-    const timer = setTimeout(() => setSavedMessage(""), SUCCESS_HIDE_MS);
-    return () => clearTimeout(timer);
-  }, [savedMessage]);
+  const clearSaved = useCallback(() => setSavedMessage(""), []);
+  useAutoClear(savedMessage, clearSaved);
 
   const accountOptions = (meta?.accounts ?? []).map((a) => ({
     value: String(a.id),
@@ -166,6 +134,9 @@ export default function Add() {
       <Alert kind="error">Couldn't load accounts and categories. Please reload the page.</Alert>
     );
   }
+  if (!meta) {
+    return <PageLoader />;
+  }
 
   return (
     <form className="form" onSubmit={handleSubmit} noValidate>
@@ -232,8 +203,7 @@ export default function Add() {
             required
             invalid={Boolean(errors.account)}
             options={accountOptions}
-            placeholder={meta ? "Choose an account" : "Loading…"}
-            disabled={!meta}
+            placeholder="Choose an account"
           />
         </div>
 
@@ -253,8 +223,7 @@ export default function Add() {
             required
             invalid={Boolean(errors.category)}
             options={categoryOptions}
-            placeholder={meta ? "Choose a category" : "Loading…"}
-            disabled={!meta}
+            placeholder="Choose a category"
           />
         </div>
 
@@ -279,7 +248,7 @@ export default function Add() {
         </div>
       </div>
 
-      <button type="submit" className="btn btn-primary" disabled={!meta || saving}>
+      <button type="submit" className="btn btn-primary" disabled={saving}>
         {saving ? "Saving…" : `Save ${typeLabel}`}
       </button>
     </form>

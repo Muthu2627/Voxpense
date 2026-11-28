@@ -1,11 +1,11 @@
-import { NavLink, Outlet, useLocation } from "react-router-dom";
-import { ROUTES, SETTINGS, SIDE_NAV, SPEAK, TAB_BAR } from "../routes.jsx";
+import { matchPath, NavLink, Outlet, useLocation } from "react-router-dom";
+import { ROUTES, SETTINGS, SIDE_NAV, SPEAK, SUB_ROUTES, TAB_BAR } from "../routes.jsx";
 
 // The frame around every screen. CSS decides which navigation shows:
 // under 900px a top bar + bottom tab bar, from 900px a left sidebar.
 export default function AppShell() {
   const { pathname } = useLocation();
-  const current = ROUTES.find((r) => r.path === pathname);
+  const current = [...ROUTES, ...SUB_ROUTES].find((r) => matchPath(r.path, pathname));
 
   return (
     <div className="shell">
@@ -23,7 +23,7 @@ export default function AppShell() {
 
         <nav className="side-nav" aria-label="Main">
           {SIDE_NAV.map(({ id, path, title, Icon }) => (
-            <NavLink key={id} to={path} end>
+            <NavLink key={id} to={path} end={path === "/"}>
               <Icon />
               {title}
             </NavLink>
@@ -54,7 +54,7 @@ export default function AppShell() {
               {label}
             </NavLink>
           ) : (
-            <NavLink key={id} to={path} end className="tab">
+            <NavLink key={id} to={path} end={path === "/"} className="tab">
               <span className="tab-ico">
                 <Icon />
               </span>

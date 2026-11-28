@@ -11,6 +11,7 @@ import Entries from "./pages/Entries.jsx";
 import Speak from "./pages/Speak.jsx";
 import Add from "./pages/Add.jsx";
 import Accounts from "./pages/Accounts.jsx";
+import AccountForm from "./pages/AccountForm.jsx";
 import Settings from "./pages/Settings.jsx";
 
 // Single source of truth for the app's tabs: the router, the phone tab bar and
@@ -22,6 +23,13 @@ export const ROUTES = [
   { id: "add", path: "/add", label: "Add", title: "Add entry", Icon: PlusIcon, Page: Add },
   { id: "accounts", path: "/accounts", label: "Accounts", title: "Accounts", Icon: WalletIcon, Page: Accounts },
   { id: "settings", path: "/settings", label: "Settings", title: "Settings", Icon: GearIcon, Page: Settings },
+];
+
+// Screens opened from inside a tab. They have no tab of their own; the tab
+// they belong to stays highlighted because their path starts with its path.
+export const SUB_ROUTES = [
+  { id: "account-new", path: "/accounts/new", title: "Add account", Page: AccountForm },
+  { id: "account-edit", path: "/accounts/:id/edit", title: "Edit account", Page: AccountForm },
 ];
 
 const byId = Object.fromEntries(ROUTES.map((r) => [r.id, r]));
