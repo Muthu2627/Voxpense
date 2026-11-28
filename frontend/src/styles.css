@@ -1,4 +1,6 @@
 /* Voxpense — white theme.
+   Font sizes are in rem (1rem = the reader's own browser text size, 16px by default),
+   so the app grows with the text size a user has set on their phone or browser.
    One responsive app: phones (under 900px) get a top bar + bottom tab bar with a
    centre Speak button; desktops (900px and wider) get a left sidebar. */
 
@@ -12,7 +14,12 @@
   --accent: #1a39bf;
   --accent-soft: #e8edff;
   --on-accent: #ffffff;
-  --focus: #e3a20e;
+  --focus: var(--accent); /* outline shown on whatever the keyboard (Tab key) is on */
+  --income: #0a7646;
+  --income-soft: #e6f4ed;
+  --expense: #b0261e;
+  --expense-soft: #fdecea;
+  --shadow: rgba(13, 23, 48, 0.18);
   --side-w: 268px;
   --f-body: system-ui, -apple-system, "Segoe UI", "Noto Sans", "Noto Sans Tamil", sans-serif;
   color-scheme: light;
@@ -27,11 +34,18 @@ body {
   background: var(--paper);
   color: var(--ink);
   font-family: var(--f-body);
-  font-size: 18px;
-  line-height: 1.45;
+  font-size: 1rem;
+  line-height: 1.5;
 }
 
 a { color: inherit; text-decoration: none; }
+
+button, input, select, textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button { cursor: pointer; }
 
 :focus-visible {
   outline: 3px solid var(--focus);
@@ -63,7 +77,7 @@ a { color: inherit; text-decoration: none; }
 
 .topbar h1 {
   margin: 0;
-  font-size: 26px;
+  font-size: 1.375rem;
   line-height: 1.1;
   font-weight: 700;
 }
@@ -119,10 +133,10 @@ main {
   align-items: center;
   justify-content: center;
   gap: 3px;
-  min-height: 60px;
+  min-height: 56px;
   padding: 4px 0;
   border-radius: 14px;
-  font-size: 13px;
+  font-size: 0.75rem;
   font-weight: 600;
   color: var(--ink-2);
 }
@@ -164,7 +178,7 @@ main {
 
 /* ---------- sidebar (desktop) ---------- */
 .brand {
-  font-size: 32px;
+  font-size: 1.625rem;
   font-weight: 800;
   line-height: 1;
   letter-spacing: -0.01em;
@@ -176,7 +190,7 @@ main {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 72px;
+  min-height: 60px;
   padding: 14px;
   border-radius: 18px;
   background: var(--accent);
@@ -196,7 +210,7 @@ main {
 
 .side-speak .mic svg { width: 26px; height: 26px; }
 
-.side-speak strong { font-size: 19px; }
+.side-speak strong { font-size: 1rem; }
 
 .side-speak.active {
   box-shadow: 0 0 0 3px var(--surface), 0 0 0 6px var(--accent);
@@ -212,10 +226,10 @@ main {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 50px;
+  min-height: 44px;
   padding: 10px 12px;
   border-radius: 12px;
-  font-size: 17px;
+  font-size: 0.9375rem;
   font-weight: 600;
   color: var(--ink-2);
 }
@@ -253,7 +267,419 @@ main {
 
   .topbar { padding: 30px 40px 10px; }
 
-  .topbar h1 { font-size: 34px; }
+  .topbar h1 { font-size: 1.75rem; }
 
   main { padding: 10px 40px 56px; }
+}
+
+/* ---------- forms ---------- */
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  max-width: 680px;
+}
+
+/* fields stack on phones and pair up in two columns on wider screens */
+.form-grid {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 700px) {
+  .form-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.field > label {
+  font-weight: 600;
+  font-size: 0.875rem;
+}
+
+.field small {
+  color: var(--ink-2);
+  font-weight: 500;
+  font-size: 0.8125rem;
+}
+
+/* Expense / Income switch */
+.seg {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--sunk);
+}
+
+.seg button {
+  flex: 1;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.seg button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 2px var(--shadow);
+}
+
+.amount-in {
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  border: 2px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.amount-in:focus-within { border-color: var(--accent); }
+
+.amount-in span {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--ink-2);
+}
+
+.amount-in input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px;
+  border: 0;
+  background: none;
+  font-size: 1.75rem;
+  font-weight: 700;
+}
+
+.amount-in input:focus { outline: none; }
+
+.amount-income input { color: var(--income); }
+
+.text-in {
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 14px;
+  border: 2px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  font-size: 1rem;
+}
+
+.text-in:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.text-in:disabled { color: var(--ink-2); }
+
+/* ---------- custom dropdown and date picker ---------- */
+.dropdown { position: relative; }
+
+.dropdown-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 7px 12px;
+  border: 2px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  font-size: 1rem;
+  text-align: left;
+}
+
+.dropdown-btn:focus-visible,
+.dropdown-btn[aria-expanded="true"] {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.dropdown-btn:disabled {
+  color: var(--ink-2);
+  cursor: default;
+}
+
+.dropdown-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dropdown-value.placeholder { color: var(--ink-2); }
+
+/* round chip behind each account, category and calendar icon */
+.opt-ico {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  /* --ico is the icon's own colour, set per option; the chip is a pale tint of it */
+  background: color-mix(in srgb, var(--ico, var(--accent)) 14%, white);
+  color: var(--ico, var(--accent));
+}
+
+.opt-ico svg {
+  width: 18px;
+  height: 18px;
+}
+
+.dropdown-arrow,
+.dropdown-check {
+  flex: none;
+  display: grid;
+  color: var(--ink-2);
+}
+
+.dropdown-arrow svg,
+.dropdown-check svg {
+  width: 20px;
+  height: 20px;
+}
+
+.dropdown-arrow { transition: transform 0.15s; }
+
+.dropdown-btn[aria-expanded="true"] .dropdown-arrow { transform: rotate(180deg); }
+
+.dropdown-check { color: var(--accent); }
+
+.dropdown-list,
+.cal {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 12px 32px -12px var(--shadow);
+}
+
+.dropdown-list {
+  right: 0;
+  max-height: 264px;
+  margin: 0;
+  padding: 6px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.dropdown-opt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.dropdown-opt.active { background: var(--sunk); }
+
+.dropdown-opt[aria-selected="true"] { font-weight: 600; }
+
+/* calendar */
+.cal {
+  width: min(320px, calc(100vw - 32px));
+  padding: 12px;
+}
+
+.cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.cal-head strong { font-size: 1rem; }
+
+.cal-nav {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink);
+}
+
+.cal-nav svg {
+  width: 20px;
+  height: 20px;
+}
+
+.cal-nav:hover { background: var(--sunk); }
+
+.cal-nav:disabled {
+  color: var(--line);
+  background: none;
+  cursor: default;
+}
+
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.cal-week {
+  margin-bottom: 4px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ink-2);
+  text-align: center;
+}
+
+.cal-day {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  font-size: 0.9375rem;
+}
+
+.cal-day:hover { background: var(--sunk); }
+
+.cal-day.today { box-shadow: inset 0 0 0 2px var(--line); }
+
+.cal-day.selected {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+}
+
+.cal-day:disabled {
+  color: var(--ink-2);
+  opacity: 0.45;
+  background: none;
+  cursor: default;
+}
+
+.cal-today {
+  display: block;
+  min-height: 40px;
+  margin: 8px auto 0;
+  padding: 6px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.cal-today:hover { background: var(--accent-soft); }
+
+/* star next to the label of a mandatory field */
+.req { color: var(--expense); }
+
+/* red border on a mandatory field that is empty or wrong */
+.amount-in.invalid,
+.dropdown-btn[aria-invalid="true"] {
+  border-color: var(--expense);
+}
+
+/* the field the keyboard is on is always blue, even when it is marked wrong */
+.amount-in.invalid:focus-within,
+.dropdown-btn[aria-invalid="true"]:focus-visible,
+.dropdown-btn[aria-invalid="true"][aria-expanded="true"] {
+  border-color: var(--accent);
+}
+
+/* ---------- messages ---------- */
+.alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 6px 6px 14px;
+  border-radius: 12px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.alert-error {
+  background: var(--expense-soft);
+  color: var(--expense);
+}
+
+.alert-success {
+  background: var(--income-soft);
+  color: var(--income);
+}
+
+.alert-body {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 0;
+}
+
+.alert-body ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding-left: 1.2em;
+  list-style: disc;
+}
+
+.alert-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+}
+
+.alert-close svg {
+  width: 18px;
+  height: 18px;
+}
+
+.alert-close:hover { background: rgba(13, 23, 48, 0.08); }
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 12px 20px;
+  border: 0;
+  border-radius: 16px;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: var(--on-accent);
 }
