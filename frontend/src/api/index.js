@@ -2,7 +2,11 @@
 // each function body is replaced with the real call and no screen changes:
 //
 //   getMeta()               ->  GET    /api/meta
+//   getTransactions(f)      ->  GET    /api/transactions?from&to&type&account_id&category_id
+//   getTransaction(id)      ->  GET    /api/transactions/{id}
 //   createTransaction(b)    ->  POST   /api/transactions
+//   updateTransaction(id,b) ->  PUT    /api/transactions/{id}
+//   deleteTransaction(id)   ->  DELETE /api/transactions/{id}
 //   getAccounts()           ->  GET    /api/accounts
 //   createAccount(b)        ->  POST   /api/accounts
 //   updateAccount(id, b)    ->  PUT    /api/accounts/{id}
@@ -62,9 +66,49 @@ export function getMeta() {
  * Returns the saved entry with its new id.
  */
 export function createTransaction(body) {
-  const saved = { id: transactions.length + 1, ...body };
+  const saved = { id: Math.max(0, ...transactions.map((t) => t.id)) + 1, ...body };
   transactions.push(saved);
   return respond(saved);
+}
+
+/**
+ * GET /api/transactions — entries matching the filters, newest first.
+ * filters (all optional): { from, to: "YYYY-MM-DD", type: "EXPENSE" | "INCOME", account_id, category_id }
+ */
+export function getTransactions({ from, to, type, account_id, category_id } = {}) {
+  const rows = transactions
+    .filter(
+      (t) =>
+        (!from || t.date >= from) &&
+        (!to || t.date <= to) &&
+        (!type || t.type === type) &&
+        (!account_id || t.account_id === account_id) &&
+        (!category_id || t.category_id === category_id)
+    )
+    .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+  return respond(rows);
+}
+
+/** GET /api/transactions/{id} — one entry. Fails with 404 when it doesn't exist. */
+export function getTransaction(id) {
+  const entry = transactions.find((t) => t.id === id);
+  return entry ? respond(entry) : fail(404, "This entry no longer exists.");
+}
+
+/** PUT /api/transactions/{id} — change an entry. Same body as createTransaction. */
+export function updateTransaction(id, body) {
+  const entry = transactions.find((t) => t.id === id);
+  if (!entry) return fail(404, "This entry no longer exists.");
+  Object.assign(entry, body);
+  return respond(entry);
+}
+
+/** DELETE /api/transactions/{id} — remove an entry. */
+export function deleteTransaction(id) {
+  const index = transactions.findIndex((t) => t.id === id);
+  if (index < 0) return fail(404, "This entry no longer exists.");
+  transactions.splice(index, 1);
+  return respond({ id });
 }
 
 /** GET /api/accounts — every account, each with its balance today. */
