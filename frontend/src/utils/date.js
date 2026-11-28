@@ -84,6 +84,8 @@ export function periodRange(period, custom = {}) {
   const today = todayISO();
   const now = fromISO(today);
   switch (period) {
+    case "today":
+      return { from: today, to: today };
     case "week":
       return { from: startOfWeek(today), to: today };
     case "prevWeek": {

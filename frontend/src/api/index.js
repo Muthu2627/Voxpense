@@ -2,7 +2,8 @@
 // each function body is replaced with the real call and no screen changes:
 //
 //   getMeta()               ->  GET    /api/meta
-//   getTransactions(f)      ->  GET    /api/transactions?from&to&type&account_id&category_id
+//   getTransactions(f)      ->  GET    /api/transactions?from&to&type&account_id&category_id&limit
+//   getSummary(period)      ->  GET    /api/summary?period
 //   getTransaction(id)      ->  GET    /api/transactions/{id}
 //   createTransaction(b)    ->  POST   /api/transactions
 //   updateTransaction(id,b) ->  PUT    /api/transactions/{id}
@@ -13,6 +14,7 @@
 //   deleteAccount(id)       ->  DELETE /api/accounts/{id}
 //
 // Request and response shapes follow docs/Voxpense_Planning_Notes.md.
+import { periodRange } from "../utils/date.js";
 import { accounts, categories, transactions } from "./mockData.js";
 
 const DELAY_MS = 400; // pretend network time, so loading states are visible
@@ -73,9 +75,10 @@ export function createTransaction(body) {
 
 /**
  * GET /api/transactions — entries matching the filters, newest first.
- * filters (all optional): { from, to: "YYYY-MM-DD", type: "EXPENSE" | "INCOME", account_id, category_id }
+ * filters (all optional): { from, to: "YYYY-MM-DD", type: "EXPENSE" | "INCOME", account_id, category_id, limit }
+ * limit keeps only the newest that many entries.
  */
-export function getTransactions({ from, to, type, account_id, category_id } = {}) {
+export function getTransactions({ from, to, type, account_id, category_id, limit } = {}) {
   const rows = transactions
     .filter(
       (t) =>
@@ -86,7 +89,32 @@ export function getTransactions({ from, to, type, account_id, category_id } = {}
         (!category_id || t.category_id === category_id)
     )
     .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
-  return respond(rows);
+  return respond(limit ? rows.slice(0, limit) : rows);
+}
+
+/**
+ * GET /api/summary?period — totals for the Home screen, worked out on the server.
+ * period: "today" | "week" | "month"
+ * Returns { from, to, spent, income, by_category: [{ category_id, amount }], by_account: [{ account_id, amount }] };
+ * the two lists hold spending only, largest first.
+ */
+export function getSummary(period) {
+  const { from, to } = periodRange(period);
+  const rows = transactions.filter((t) => t.date >= from && t.date <= to);
+  const expenses = rows.filter((t) => t.type === "EXPENSE");
+  const total = (list) => list.reduce((sum, t) => sum + t.amount, 0);
+  const groupBy = (key) =>
+    [...new Set(expenses.map((t) => t[key]))]
+      .map((id) => ({ [key]: id, amount: total(expenses.filter((t) => t[key] === id)) }))
+      .sort((a, b) => b.amount - a.amount);
+  return respond({
+    from,
+    to,
+    spent: total(expenses),
+    income: total(rows.filter((t) => t.type === "INCOME")),
+    by_category: groupBy("category_id"),
+    by_account: groupBy("account_id"),
+  });
 }
 
 /** GET /api/transactions/{id} — one entry. Fails with 404 when it doesn't exist. */
