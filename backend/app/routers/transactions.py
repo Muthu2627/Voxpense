@@ -162,6 +162,11 @@ def update_transaction(transaction_id: int, body: TransactionIn, db: Session = D
     row = _find(db, transaction_id)
     _validate_refs(db, body)
     _apply(row, body)
+    if body.ai_request_id is not None:  # an entry changed by voice: close that request
+        req = db.get(AiRequest, body.ai_request_id)
+        if req is not None:
+            req.outcome = RequestOutcome.EDITED if req.edited else RequestOutcome.CONFIRMED
+            req.transaction_id = row.id
     db.commit()
     db.refresh(row)
     return _out(row)
@@ -171,9 +176,14 @@ def update_transaction(transaction_id: int, body: TransactionIn, db: Session = D
 def delete_transaction(
     transaction_id: int,
     reason: str | None = Query(default=None, description='"undo" when removed from the voice panel\'s undo button'),
+    ai_request_id: int | None = Query(default=None, description="voice request that asked for this delete"),
     db: Session = Depends(get_db),
 ) -> Response:
     row = _find(db, transaction_id)
+    if ai_request_id is not None:  # deleted by voice ("delete the last entry"): close that request
+        req = db.get(AiRequest, ai_request_id)
+        if req is not None:
+            req.outcome = RequestOutcome.CONFIRMED
     if reason == "undo" and row.ai_request_id is not None:
         req = db.get(AiRequest, row.ai_request_id)
         if req is not None:

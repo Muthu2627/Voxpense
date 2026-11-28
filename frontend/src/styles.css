@@ -1423,3 +1423,17 @@ a.acc-row:hover { background: var(--sunk); }
   border-radius: 999px;
   background: var(--bar, var(--accent));
 }
+
+/* The Speak buttons open the voice panel, so they are buttons, not links. */
+button.side-speak,
+button.tab,
+button.say-cta {
+  width: 100%;
+  border: 0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.tab { background: none; text-align: center; }
+button.say-cta { border: 2px solid var(--accent); }

@@ -48,13 +48,15 @@ A new book now starts with a default Cash account and the 30 categories, so **St
 
 ---
 
-## 6. Categories: a stable key — Needed
+## 6. Categories: a stable key — Done (branch feature/ai-chat-flow)
 
 The server now seeds the agreed 30 categories (712df7c), and every one gets its icon. Still missing: a stable key.
 
 **Workaround now:** the icon is picked from a slug of `name` ("Food & dining" → `food_dining.svg`, `src/utils/categories.js`, `categoryKey`). Once categories can be renamed, a renamed one would lose its icon.
 
 **Request:** add a stable `key` (e.g. `"food_dining"`) to each category that never changes when the name changes. The frontend will switch from the slug to `key`.
+
+**Done:** `meta.categories[].key` is set for the 30 system categories and `null` for ones a user creates. `categoryKey` uses it for icons, and `categoryName` shows system categories in the app language from `categoryNames` in the i18n files; user categories show as typed.
 
 ---
 

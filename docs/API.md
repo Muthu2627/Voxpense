@@ -103,7 +103,7 @@ No parameters. One call that returns everything the UI needs to boot.
     }
   ],
   "categories": [
-    { "id": 1, "kind": "EXPENSE", "name": "Food & dining", "color": "--c2", "sort_order": 0,
+    { "id": 1, "kind": "EXPENSE", "name": "Food & dining", "key": "food_dining", "color": "--c2", "sort_order": 0,
       "keywords": ["lunch", "dinner", "breakfast", "food", "tea", "coffee", "snack", "hotel", "meal", "tiffin", "biryani", "சாப்பாடு", "உணவு", "டீ", "காபி", "டிபன்"] },
     { "id": 2, "kind": "EXPENSE", "name": "Groceries", "color": "--c3", "sort_order": 1, "keywords": ["..."] },
     { "id": 3, "kind": "EXPENSE", "name": "Vegetables & fruits", "color": "--c8", "sort_order": 2, "keywords": ["..."] },
@@ -140,7 +140,7 @@ No parameters. One call that returns everything the UI needs to boot.
 
 Notes
 - `color` is the CSS variable name from the prototype (`--c2`), use it as `var(--c2)`.
-- 30 categories are seeded: ids 1–22 are `EXPENSE`, 23–30 are `INCOME`, in this order. They are already sorted. Filter by `kind` for the Add-entry dropdown (expense categories for an expense, income for income).
+- 30 categories are seeded: ids 1–22 are `EXPENSE`, 23–30 are `INCOME`, in this order. Each has a stable `key` (`"food_dining"`): show it in the app language from the i18n files (`categoryNames.<key>`), falling back to `name`. A category a user creates has `key: null` and is shown as its `name`, as typed. They are already sorted. Filter by `kind` for the Add-entry dropdown (expense categories for an expense, income for income).
 - Ids are integers assigned by the database. **Do not hard-code them.** The prototype used slugs like `cash` and `food`; the API uses `1`, `2`, `3`.
 
 ---

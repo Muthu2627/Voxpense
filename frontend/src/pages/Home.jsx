@@ -10,6 +10,7 @@ import SpendTable from "../components/SpendTable.jsx";
 import { accountName, accountTypeName } from "../utils/accounts.js";
 import { categoryName } from "../utils/categories.js";
 import { formatRange } from "../utils/date.js";
+import { useVoice } from "../voice/VoiceContext.jsx";
 import { accountIcon, categoryIcon } from "../utils/icons.js";
 import { formatINR } from "../utils/money.js";
 
@@ -45,6 +46,7 @@ function BalanceRow({ account, balance: { balance, is_owed: owed } }) {
 
 export default function Home() {
   const { t } = useTranslation();
+  const { openVoice } = useVoice();
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const period = HOME_PERIODS.includes(params.get("period")) ? params.get("period") : DEFAULT_PERIOD;
@@ -117,7 +119,7 @@ export default function Home() {
 
   return (
     <div className="home">
-      <Link to="/speak" className="say-cta">
+      <button type="button" className="say-cta" onClick={openVoice}>
         <span className="mic">
           <MicIcon />
         </span>
@@ -125,7 +127,7 @@ export default function Home() {
           <strong>{t("home.sayCta")}</strong>
           <em>{t("home.sayExample")}</em>
         </span>
-      </Link>
+      </button>
 
       {/* Everything that depends on the period sits in this one panel, under
           its switch, so it is clear what Today / This week / This month change. */}

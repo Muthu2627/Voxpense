@@ -68,4 +68,22 @@ def create_tables() -> None:
     """Create every table declared in models.py that does not exist yet."""
     from . import models  # noqa: F401  (import registers the models on Base)
 
+    _add_missing_columns()
     Base.metadata.create_all(bind=engine)
+
+
+# Columns added after the first release. create_all() makes missing tables but never
+# changes an existing one, so a database from an older version (a Docker volume, a
+# developer's backend/data/voxpense.db) gets them here. Values are filled by seed.py.
+_LATER_COLUMNS = [("categories", "key", "VARCHAR(40)")]
+
+
+def _add_missing_columns() -> None:
+    from sqlalchemy import inspect, text
+
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    with engine.begin() as conn:
+        for table, column, sql_type in _LATER_COLUMNS:
+            if table in tables and column not in {c["name"] for c in inspector.get_columns(table)}:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}"))

@@ -64,8 +64,9 @@ export default function EntryForm() {
 
   useEffect(() => {
     let cancelled = false;
-    // A new entry starts with no account chosen: the user picks one themselves.
-    // An entry opened from a list arrives with it; after a reload it is fetched.
+    // A new entry starts on the default account (Settings › Accounts › "use as
+    // default"). An entry opened from a list arrives with its own account;
+    // after a reload it is fetched.
     const passed = location.state?.entry;
     const loadEntry = !editing
       ? Promise.resolve(null)
@@ -84,6 +85,8 @@ export default function EntryForm() {
           setCategoryId(String(found.category_id));
           setDate(found.date);
           setNote(found.note ?? "");
+        } else if (data.default_account_id != null && location.state?.prefill?.account_id == null) {
+          setAccountId(String(data.default_account_id));
         }
         setMeta(data);
       })
@@ -94,6 +97,21 @@ export default function EntryForm() {
     // location.state is read once, when the form opens
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing, entryId]);
+
+  // "Open the form" from the voice panel brings what was said so far
+  // (location.state.prefill, a voice card); the user finishes it here.
+  useEffect(() => {
+    const card = location.state?.prefill;
+    if (editing || !card) return;
+    if (card.type) setType(card.type);
+    if (card.amount != null) setAmount(String(card.amount));
+    if (card.account_id != null) setAccountId(String(card.account_id));
+    if (card.category_id != null) setCategoryId(String(card.category_id));
+    if (card.date) setDate(card.date);
+    if (card.note) setNote(card.note);
+    // a new prefill each time the panel opens the form
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.key]);
 
   // the success message removes itself after a few seconds
   const clearSaved = useCallback(() => setSavedMessage(""), []);

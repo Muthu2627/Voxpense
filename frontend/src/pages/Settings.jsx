@@ -1,8 +1,9 @@
 import { useTranslation } from "react-i18next";
+import UsageLog from "../components/UsageLog.jsx";
 import { LANGUAGES } from "../i18n/index.js";
 
-// Settings that are planned but not built yet.
-const COMING_SOON = ["settings.voice", "settings.usageLog", "settings.categories", "settings.profile"];
+// Settings that are planned but not built yet. (Voice settings live in the voice panel itself.)
+const COMING_SOON = ["settings.categories", "settings.profile"];
 
 export default function Settings() {
   const { t, i18n } = useTranslation();
@@ -28,6 +29,12 @@ export default function Settings() {
           </button>
         </div>
         <p className="muted small">{t("settings.languageHelp")}</p>
+      </section>
+
+      <section className="card" aria-labelledby="usage-title">
+        <h2 id="usage-title">{t("settings.usageLog")}</h2>
+        <p className="muted small">{t("usage.help")}</p>
+        <UsageLog />
       </section>
 
       <section className="section" aria-labelledby="more-title">

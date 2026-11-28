@@ -22,6 +22,9 @@ def _env_bool(name: str, default: bool) -> bool:
 class Settings:
     def __init__(self) -> None:
         self.gemini_api_key: str = os.getenv("GEMINI_API_KEY", "").strip()
+        # Main model, and the fallback used when it is rate limited or down.
+        self.gemini_model: str = os.getenv("GEMINI_MODEL", "").strip() or "gemini-3.5-flash-lite"
+        self.gemma_model: str = os.getenv("GEMMA_MODEL", "").strip() or "gemma-4-26b-a4b-it"
 
         # SQLite file by default. Docker sets sqlite:////app/data/voxpense.db
         # (four slashes = absolute path); local dev uses backend/data/voxpense.db.

@@ -30,8 +30,9 @@ def test_complete_sentence_gives_confirm_card(client):
     out = _ai(client, "Lunch 200 rupees, paid in cash")
     assert out["action"] == "confirm" and out["engine"] == "parser"
     assert out["card"] == {"type": "EXPENSE", "amount": 200, "account_id": acc["Cash"], "category_id": cat["Food & dining"],
-                           "date": TODAY.isoformat(), "note": "Lunch"}
-    assert "two hundred rupees" in out["speak_text"] and "Food & dining" in out["speak_text"] and "Cash" in out["speak_text"]
+                           "date": TODAY.isoformat(), "note": "Lunch", "account_default": False,
+                           "account_said": None, "category_said": None}
+    assert "two hundred rupees" in out["speak_text"].lower() and "Food & dining" in out["speak_text"] and "Cash" in out["speak_text"]
     assert out["unusual"] is False and out["usual_amount"] == 180  # median of seeded Food entries
     log = _log(client, out["request_id"])
     assert log["mode"] == "SPEECH" and log["lang"] == "en" and log["action"] == "create"
@@ -55,31 +56,51 @@ def test_yesterday_and_number_words(client):
     assert "yesterday" in out["speak_text"]
 
 
-def test_tamil_reply_uses_tamil_template_and_stored_names(client):
+def test_tamil_reply_uses_tamil_template_and_names(client):
     out = _ai(client, "காய்கறி 150 ரூபாய், கையில கொடுத்தேன்", lang="ta")
     assert out["action"] == "confirm"
-    # Tamil template and numerals; account/category names are spoken as stored (one `name`, any language).
-    assert "150 ரூபாய்" in out["speak_text"] and "சேமிக்கவா" in out["speak_text"]
-    assert "Vegetables & fruits" in out["speak_text"] and "Cash" in out["speak_text"]
+    # Tamil template, amount in Tamil words, the system category in Tamil;
+    # the account is spoken as the user named it.
+    assert "நூற்று ஐம்பது ரூபாய்" in out["speak_text"] and "சேமிக்கவா" in out["speak_text"]
+    assert "காய்கறி & பழங்கள்" in out["speak_text"] and "Cash" in out["speak_text"]
     assert _log(client, out["request_id"])["lang"] == "ta"
+
+
+def test_tamil_options_use_tamil_category_names(client):
+    out = _ai(client, "200 cash", lang="ta")
+    assert out["action"] == "ask" and out["missing"] == "category"
+    labels = [o["label"] for o in out["options"]]
+    assert "உணவு" in labels and "மளிகை" in labels and "Food & dining" not in labels
+
+
+def test_a_users_own_category_is_spoken_as_typed(client):
+    from app import db as database
+    from app.models import Category, EntryKind
+
+    with database.SessionLocal() as session:
+        session.add(Category(kind=EntryKind.EXPENSE, name="Kids tuition", keywords=["tuition class"]))
+        session.commit()
+    out = _ai(client, "tuition class 800 cash", lang="ta")
+    assert out["action"] == "confirm" and "Kids tuition" in out["speak_text"]
 
 
 # --- follow-ups and corrections ----------------------------------------------
 
 
-def test_missing_account_then_followup_completes_card(client):
+def test_no_account_said_uses_the_default_and_says_so(client):
     acc, cat = _ids(client)
     first = _ai(client, "Lunch 200")
-    assert first["action"] == "ask" and first["missing"] == "account"
-    assert [o["id"] for o in first["options"]] == [acc["Cash"], acc["Canara Bank"], acc["HDFC Card"]]
-    assert "Which account" in first["speak_text"] and "HDFC Card" in first["speak_text"]
-    assert first["card"]["amount"] == 200 and first["card"]["account_id"] is None
+    # No "Which account?": the default account is on the card, and the confirm says it is the default.
+    assert first["action"] == "confirm" and first["card"]["account_id"] == acc["Cash"]
+    assert first["card"]["account_default"] is True and "Cash (your default account)" in first["speak_text"]
 
-    second = _ai(client, "cash", request_id=first["request_id"], pending=first["card"])
+    # "No, from the card" on the confirm step changes it, and the default note goes away.
+    second = _ai(client, "hdfc card", request_id=first["request_id"], pending=first["card"])
     assert second["action"] == "confirm" and second["request_id"] == first["request_id"]
-    assert second["card"]["account_id"] == acc["Cash"] and second["card"]["category_id"] == cat["Food & dining"]
+    assert second["card"]["account_id"] == acc["HDFC Card"] and second["card"]["account_default"] is False
+    assert "default" not in second["speak_text"]
     log = _log(client, first["request_id"])
-    assert log["followups"] == 1 and log["edited"] is False
+    assert log["followups"] == 1 and log["edited"] is True
 
 
 def test_missing_category_offers_only_matching_kind(client):
@@ -213,3 +234,23 @@ def test_full_loop_speak_confirm_save_undo(client):
 def test_health_and_meta_report_parser(client):
     assert client.get("/api/health").json()["ai_engine"] == "parser"
     assert client.get("/api/meta").json()["ai_engine"] == "parser"
+
+
+# --- tapping an option button ------------------------------------------------
+
+
+def test_tapped_option_fills_the_card_without_understanding(client):
+    acc, cat = _ids(client)
+    first = _ai(client, "Paid 500 from bank")
+    assert first["action"] == "ask" and first["missing"] == "category"
+    out = _ai(client, "Fuel", request_id=first["request_id"], pending=first["card"],
+              pick={"field": "category", "id": cat["Fuel"]})
+    assert out["action"] == "confirm" and out["engine"] == "tap"
+    assert out["card"]["account_id"] == acc["Canara Bank"] and out["card"]["category_id"] == cat["Fuel"]
+    assert _log(client, out["request_id"])["followups"] == 1
+
+
+def test_tapped_option_with_an_unknown_id_asks_again(client):
+    first = _ai(client, "Paid 500 from bank")
+    out = _ai(client, "?", request_id=first["request_id"], pending=first["card"], pick={"field": "category", "id": 999})
+    assert out["action"] == "ask" and out["missing"] == "category"

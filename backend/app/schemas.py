@@ -37,7 +37,8 @@ class ApiModel(BaseModel):
 class CategoryOut(ApiModel):
     id: int
     kind: EntryKind
-    name: str
+    name: str  # as typed; for a system category, its English name
+    key: str | None = None  # system categories only: show the app-language name for this key
     color: str
     keywords: list[str] = Field(default_factory=list)
     sort_order: int = 0
@@ -203,6 +204,16 @@ class Card(BaseModel):
     category_id: int | None = None
     date: _dt.date | None = None  # _dt: the field name 'date' shadows the type inside the class
     note: str = ""
+    # How the server filled a detail the user didn't give (or gave wrongly), so the
+    # confirm sentence can say so and the user can correct it:
+    account_default: bool = False  # no account said: the default account was used
+    account_said: str | None = None  # an account said that doesn't exist (default used instead)
+    category_said: str | None = None  # a category said that doesn't exist for this type ("Other" used)
+
+
+class Pick(BaseModel):
+    field: Literal["account", "category"]
+    id: int
 
 
 class AiIn(BaseModel):
@@ -219,6 +230,19 @@ class AiIn(BaseModel):
     request_id: int | None = None  # continue the same usage-log row across follow-ups
     pending: Card | None = None
     history: list[dict[str, str]] = Field(default_factory=list)
+    # The user tapped one of the option buttons of an "ask": the id is used as is,
+    # no understanding needed. `text` then holds the button's label for the chat.
+    pick: Pick | None = None
+    # Several entries said in one sentence ("lunch 200 cash, petrol 500 card"): the
+    # cards so far, sent back like `pending`. `item_index` says which card an `ask`
+    # was about (0-based), so the answer goes to that card.
+    pending_items: list[Card] | None = None
+    item_index: int | None = None
+    # Changing or deleting a saved entry by voice: sent back with `pending` while the
+    # user corrects the new values ("make it 300 instead").
+    op: Literal["create", "edit", "delete"] = "create"
+    target_id: int | None = None
+    original: Card | None = None
 
     @field_validator("text")
     @classmethod
@@ -234,20 +258,40 @@ class Option(BaseModel):
     label: str  # in the app language
 
 
-class Answer(BaseModel):
-    """A spoken answer to a question. `amount` comes from the ledger, never from the AI."""
+Metric = Literal["total_expense", "total_income", "balance", "total_balance", "left", "top_category",
+                 "lowest_category", "largest_expense", "smallest_expense", "count"]
 
-    metric: Literal["total_expense", "total_income", "balance"]
+
+class Answer(BaseModel):
+    """A spoken answer to a question. `amount` comes from the ledger, never from the AI.
+
+    total_expense / total_income  money spent / received in the period
+    balance          one account's balance today (negative = owed on a card or loan)
+    total_balance    all accounts together today; `breakdown` per account (id = account_id)
+    left             income minus spending in the period
+    top_category     the category with the most spending; `category_id` and `amount`
+    lowest_category  the category with the least spending (of those with any)
+    largest_expense  the single biggest expense; `amount`, `category_id`, `date`, `note`
+    smallest_expense the single smallest expense
+    count            how many entries in the period (`count`)
+    """
+
+    metric: Metric
     period: str | None = None
     range: DateRange | None = None
     amount: int | float
     account_id: int | None = None
     category_id: int | None = None
-    breakdown: list[SpendRow] = Field(default_factory=list)  # top categories for total_expense
+    breakdown: list[SpendRow] = Field(default_factory=list)  # top categories, or accounts for total_balance
+    date: _dt.date | None = None  # largest_expense
+    note: str | None = None  # largest_expense
+    count: int | None = None  # count
 
 
 class AiOut(BaseModel):
-    action: Literal["ask", "confirm", "answer", "error"]
+    # control: the user said yes / no / undo / close / "what are the options" in words the
+    # app's quick list missed; the AI recognised it. The frontend acts on `intent`.
+    action: Literal["ask", "confirm", "answer", "error", "control"]
     request_id: int
     engine: str  # "parser", "gemini", "gemma"
     speak_text: str  # read aloud by the phone; fixed template, never AI-written
@@ -258,6 +302,21 @@ class AiOut(BaseModel):
     usual_amount: int | float | None = None
     answer: Answer | None = None  # answer only
     error_code: Literal["not_understood", "ai_busy"] | None = None  # error only
+    # control only. open: go to `target` (add | history | home | accounts | settings), with `card`
+    # to prefill the form; set_language: switch the app to `target` (en | ta).
+    intent: Literal["confirm", "cancel", "undo", "close", "list_options", "open", "set_language"] | None = None
+    target: str | None = None
+    # Several entries at once: every card (confirm), or the cards so far (ask, with
+    # item_index = the card the question is about). Empty for a single entry.
+    cards: list[Card] = Field(default_factory=list)
+    item_index: int | None = None
+    # confirm only: what "yes" does. create = POST the card(s); edit = PUT `card` on
+    # `target_id` (keeping `source`); delete = DELETE `target_id`. `original` is the
+    # entry as saved, to show what changes and to undo.
+    op: Literal["create", "edit", "delete"] = "create"
+    target_id: int | None = None
+    original: Card | None = None
+    source: str | None = None
 
 
 # --- usage log ---------------------------------------------------------------

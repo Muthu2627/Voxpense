@@ -1,76 +1,127 @@
-import { useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { matchPath, NavLink, Outlet, useLocation } from "react-router-dom";
+import { matchPath, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { ROUTES, SETTINGS, SIDE_NAV, SPEAK, SUB_ROUTES, TAB_BAR } from "../routes.jsx";
+import { VoiceContext } from "../voice/VoiceContext.jsx";
 import SampleDataPrompt from "./SampleDataPrompt.jsx";
+import VoicePanel from "./VoicePanel.jsx";
 
 // The frame around every screen. CSS decides which navigation shows:
 // under 900px a top bar + bottom tab bar, from 900px a left sidebar.
+//
+// The voice panel opens over whatever screen is showing. Its open state is a
+// browser history entry ({ voice: true }), so the phone's Back button closes
+// it instead of leaving the screen, and a refresh keeps it open.
 export default function AppShell() {
   const { t } = useTranslation();
-  // bumped after sample data is loaded, so the open screen fetches again
+  const navigate = useNavigate();
+  // bumped after sample data is loaded or the voice panel saved something, so the open screen fetches again
   const [dataVersion, setDataVersion] = useState(0);
-  const { pathname } = useLocation();
+  const location = useLocation();
+  const { pathname, search } = location;
   const current = [...ROUTES, ...SUB_ROUTES].find((r) => matchPath(r.path, pathname));
 
+  const voiceOpen = location.state?.voice === true;
+  const voiceChanged = useRef(false); // an entry was saved or undone while the panel was open
+
+  const openVoice = useCallback(() => {
+    if (!voiceOpen) navigate({ pathname, search }, { state: { voice: true } });
+  }, [navigate, pathname, search, voiceOpen]);
+
+  const closeVoice = useCallback(() => {
+    if (!voiceOpen) return;
+    // Opened from inside the app: step back. Opened by a link or after a refresh with
+    // no earlier page: just drop the flag.
+    if ((window.history.state?.idx ?? 0) > 0) navigate(-1);
+    else navigate({ pathname, search }, { replace: true, state: null });
+  }, [navigate, pathname, search, voiceOpen]);
+
+  // The screen behind reloads once the panel closes (by X, Escape, Back or "close"),
+  // so a half-typed form isn't wiped while the panel is still open.
+  useEffect(() => {
+    if (!voiceOpen && voiceChanged.current) {
+      voiceChanged.current = false;
+      setDataVersion((v) => v + 1);
+    }
+  }, [voiceOpen]);
+
+  const voice = useMemo(() => ({ openVoice }), [openVoice]);
+
   return (
-    <div className="shell">
-      <aside className="side">
-        <div className="brand">
-          Vox<span>pense</span>
+    <VoiceContext.Provider value={voice}>
+      <div className="shell">
+        <aside className="side">
+          <div className="brand">
+            Vox<span>pense</span>
+          </div>
+
+          <button type="button" className={`side-speak${voiceOpen ? " active" : ""}`} onClick={openVoice}>
+            <span className="mic">
+              <SPEAK.Icon />
+            </span>
+            <strong>{t(SPEAK.label)}</strong>
+          </button>
+
+          <nav className="side-nav" aria-label={t("nav.main")}>
+            {SIDE_NAV.map(({ id, path, title, Icon }) => (
+              <NavLink key={id} to={path} end={path === "/"}>
+                <Icon />
+                {t(title)}
+              </NavLink>
+            ))}
+          </nav>
+        </aside>
+
+        <div className="content">
+          <header className="topbar">
+            <h1>{current && current.id !== "speak" ? t(current.title) : "Voxpense"}</h1>
+            <NavLink to={SETTINGS.path} className="topbar-btn" aria-label={t(SETTINGS.label)}>
+              <SETTINGS.Icon />
+            </NavLink>
+          </header>
+
+          <main>
+            <Outlet key={dataVersion} />
+          </main>
         </div>
 
-        <NavLink to={SPEAK.path} className="side-speak">
-          <span className="mic">
-            <SPEAK.Icon />
-          </span>
-          <strong>{t(SPEAK.label)}</strong>
-        </NavLink>
-
-        <nav className="side-nav" aria-label={t("nav.main")}>
-          {SIDE_NAV.map(({ id, path, title, Icon }) => (
-            <NavLink key={id} to={path} end={path === "/"}>
-              <Icon />
-              {t(title)}
-            </NavLink>
-          ))}
+        <nav className="tabbar" aria-label={t("nav.main")}>
+          {TAB_BAR.map(({ id, path, label, Icon }) =>
+            id === "speak" ? (
+              <button
+                key={id}
+                type="button"
+                className={`tab tab-speak${voiceOpen ? " active" : ""}`}
+                onClick={openVoice}
+                aria-expanded={voiceOpen}
+              >
+                <span className="orb">
+                  <Icon />
+                </span>
+                {t(label)}
+              </button>
+            ) : (
+              <NavLink key={id} to={path} end={path === "/"} className="tab">
+                <span className="tab-ico">
+                  <Icon />
+                </span>
+                {t(label)}
+              </NavLink>
+            )
+          )}
         </nav>
-      </aside>
 
-      <div className="content">
-        <header className="topbar">
-          <h1>{current ? t(current.title) : "Voxpense"}</h1>
-          <NavLink to={SETTINGS.path} className="topbar-btn" aria-label={t(SETTINGS.label)}>
-            <SETTINGS.Icon />
-          </NavLink>
-        </header>
+        <SampleDataPrompt onLoaded={() => setDataVersion((v) => v + 1)} />
 
-        <main>
-          <Outlet key={dataVersion} />
-        </main>
-      </div>
-
-      <nav className="tabbar" aria-label={t("nav.main")}>
-        {TAB_BAR.map(({ id, path, label, Icon }) =>
-          id === "speak" ? (
-            <NavLink key={id} to={path} className="tab tab-speak">
-              <span className="orb">
-                <Icon />
-              </span>
-              {t(label)}
-            </NavLink>
-          ) : (
-            <NavLink key={id} to={path} end={path === "/"} className="tab">
-              <span className="tab-ico">
-                <Icon />
-              </span>
-              {t(label)}
-            </NavLink>
-          )
+        {voiceOpen && (
+          <VoicePanel
+            onClose={closeVoice}
+            onDataChanged={() => {
+              voiceChanged.current = true;
+            }}
+          />
         )}
-      </nav>
-
-      <SampleDataPrompt onLoaded={() => setDataVersion((v) => v + 1)} />
-    </div>
+      </div>
+    </VoiceContext.Provider>
   );
 }

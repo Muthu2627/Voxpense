@@ -119,11 +119,19 @@ class Category(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     kind: Mapped[EntryKind] = mapped_column(_enum(EntryKind), nullable=False)
     name: Mapped[str] = mapped_column(String(60), nullable=False)  # stored exactly as the request sent it
+    # Stable id of a category the app created ("food_dining"): its name is shown in the
+    # app language (app/i18n.py, frontend i18n files) and it picks the icon. NULL for a
+    # category the user created, whose `name` is shown as typed. Renaming a system
+    # category should clear it, so the user's own name wins.
+    key: Mapped[str | None] = mapped_column(String(40))
     color: Mapped[str] = mapped_column(String(20), nullable=False, default="--c1")  # CSS token
     keywords: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
     transactions: Mapped[list[Transaction]] = relationship(back_populates="category")
+
+
+Index("ux_categories_key", Category.key, unique=True)  # NULLs (user categories) don't clash
 
 
 class Transaction(Base):

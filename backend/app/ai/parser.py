@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import re
 from datetime import timedelta
+from difflib import SequenceMatcher
 
 from .engine import Context, ToolCall
 
@@ -40,6 +41,41 @@ _TA_WORDS = {
 _QUESTION = re.compile(r"\b(how much|how many|what is|what's|total|spent|spend|balance)\b|எவ்வளவு|இருப்பு|மொத்தம்")
 _INCOME_HINT = re.compile(r"\b(got|received|earned|credited|income|salary|pension)\b|வரவு|வந்தது|கிடைத்தது")
 _YESTERDAY = re.compile(r"\byesterday\b|நேற்று|நேத்து")
+
+# Replies to the app, matched on short sentences (speech recognition often adds a word).
+_CONTROL = [
+    ("undo", ["undo", "remove", "remove it", "delete it", "take it back", "அழி", "அழிச்சிடு", "அழிச்சுடு", "அழிங்க", "நீக்கு", "நீக்கிடு", "நீக்குங்க", "azhi", "azhichidu", "neekku"]),
+    ("close", ["close", "exit", "மூடு", "moodu"]),
+    ("list_options", ["list", "options", "choices", "what are the options", "பட்டியல்", "என்னென்ன", "என்ன இருக்கு",
+                      "எது எது", "ennenna"]),
+    ("cancel", ["no", "nope", "cancel", "don't", "dont", "வேண்டாம்", "வேணாம்", "இல்லை", "இல்ல", "ரத்து", "venam",
+                "vendam", "venaam", "illa", "illai"]),
+    ("confirm", ["yes", "yeah", "yep", "ok", "okay", "save", "save it", "confirm", "correct", "sure", "done",
+                 "சரி", "ஆமா", "ஆமாம்", "ஆம்", "சேமி", "சேமிங்க", "சேவ்", "ஓகே", "போடு", "போடுங்க", "பண்ணு",
+                 "sari", "seri", "aama", "aamaa", "podu", "pannu", "haan"]),
+]
+
+# Questions beyond plain totals.
+_TOTAL_BALANCE = re.compile(r"\b(overall|total|all accounts?|net)\b.*\bbalance\b|how much money do i have|"
+                            r"மொத்த இருப்பு|மொத்தம் இருப்பு|எல்லா(க்)? ?கணக்கி|மொத்தமா எவ்வளவு")
+_TOP_CATEGORY = re.compile(r"\b(highest|most|top|maximum)\b|அதிகம்|அதிகமா|அதிகமாக")
+_LOWEST = re.compile(r"\b(lowest|least|lesser|smallest|minimum)\b|குறைவு|குறைவா|குறைந்த|கம்மி")
+_OPEN = [
+    ("add", re.compile(r"\b(open|show)\b.*\b(form|add)\b|படிவ|ஃபார்ம்")),
+    ("history", re.compile(r"\b(open|show|go to)\b.*\b(history|entries|transactions)\b|பதிவுகள(ைக்)? ?(காட்டு|திற)")),
+    ("accounts", re.compile(r"\b(open|show|go to)\b.*\baccounts?\b|கணக்குகள(ைக்)? ?(காட்டு|திற)")),
+    ("settings", re.compile(r"\b(open|show|go to)\b.*\bsettings\b|அமைப்புகள்")),
+    ("home", re.compile(r"\b(go|open|show)\b.*\bhome\b|முகப்பு")),
+]
+_LANGUAGE = [
+    ("en", re.compile(r"\b(english|ஆங்கில)|இங்கிலீஷ்")),
+    ("ta", re.compile(r"\btamil\b|தமிழ்")),
+]
+_LANGUAGE_ASK = re.compile(r"\b(language|switch|change|speak)\b|மொழி|பேசு|மாத்து|மாற்று")
+_DELETE_LAST = re.compile(r"\b(delete|remove)\b.*\b(last|previous)\b|கடைசி.*(நீக்கு|அழி)")
+_LARGEST = re.compile(r"\b(biggest|largest)\b|பெரிய செலவு")
+_LEFT = re.compile(r"\b(save|saved|savings|left over|remaining)\b|மீதம்|மிச்சம்|சேமிப்பு")
+_COUNT = re.compile(r"\bhow many\b|எத்தனை")
 
 _PERIODS = [
     (re.compile(r"\btoday\b|இன்று|இன்னைக்கு|இன்னிக்கு"), "today"),
@@ -100,8 +136,20 @@ def extract_amount(text: str) -> float | None:
     return None
 
 
+_TAMIL_CHAR = re.compile("[஀-௿]")
+
+
+def _similar(a: str, b: str) -> bool:
+    """Close enough for a speech-recognition slip in Tamil: சப்பாடு ~ சாப்பாடு, பெட்ரல் ~ பெட்ரோல்.
+    Only Tamil words: in English it matches too much ("there" ~ "theatre")."""
+    if not (_TAMIL_CHAR.search(a) and _TAMIL_CHAR.search(b)):
+        return False
+    return len(a) >= 4 and len(b) >= 4 and SequenceMatcher(None, a, b).ratio() >= 0.8
+
+
 def _match(text: str, items, keywords_of):
-    """The item whose longest keyword appears in the text (longest wins: 'google pay' beats 'pay')."""
+    """The item whose longest keyword appears in the text (longest wins: 'google pay' beats 'pay').
+    If none appears exactly, a one-word keyword that is nearly the same as a word said counts."""
     best, best_len = None, 0
     padded = f" {text} "
     for item in items:
@@ -110,7 +158,34 @@ def _match(text: str, items, keywords_of):
             if kw and f" {kw} " in padded or (kw and len(kw) >= 4 and kw in text):
                 if len(kw) > best_len:
                     best, best_len = item, len(kw)
+    if best is not None:
+        return best
+    words = [w for w in text.split() if not w.isdigit()]
+    best_score = 0.0
+    for item in items:
+        for kw in keywords_of(item):
+            kw = kw.lower().strip()
+            if " " in kw:
+                continue
+            for w in words:
+                if _similar(w, kw):
+                    score = SequenceMatcher(None, w, kw).ratio()
+                    if score > best_score:
+                        best, best_score = item, score
     return best
+
+
+def control_intent(text: str) -> str | None:
+    """'சரி', 'ok save it', 'வேண்டாம்' -> confirm / cancel / ...; None for anything longer or different."""
+    s = _norm(text).strip()
+    words = s.split()
+    if not words or len(words) > 4 or any(ch.isdigit() for ch in s):
+        return None
+    for intent, phrases in _CONTROL:
+        for p in phrases:
+            if s == p or s.startswith(p + " ") or (" " not in p and any(_similar(w, p) for w in words)):
+                return intent
+    return None
 
 
 def _period(text: str) -> str:
@@ -129,8 +204,22 @@ class RuleBasedParser:
         category = _match(s, ctx.categories, lambda c: c.keywords)
         amount = extract_amount(s)
 
+        if _DELETE_LAST.search(s):
+            return ToolCall("change_transaction", {"action": "delete", "which": "last", "find": {}, "changes": {}})
+
+        for lang_code, pattern in _LANGUAGE:
+            if pattern.search(s) and _LANGUAGE_ASK.search(s) and amount is None:
+                return ToolCall("control", {"intent": "set_language", "target": lang_code})
+        for page, pattern in _OPEN:
+            if pattern.search(s) and amount is None:
+                return ToolCall("control", {"intent": "open", "target": page})
+
+        intent = control_intent(text)
+        if intent in ("undo", "close") or (intent and (ctx.pending is not None or ctx.pending_items)):
+            return ToolCall("control", {"intent": intent})
+
         # A follow-up answer or a correction: return only what this sentence adds.
-        if ctx.pending is not None:
+        if ctx.pending is not None or ctx.pending_items:
             args = {}
             if amount is not None:
                 args["amount"] = amount
@@ -142,9 +231,24 @@ class RuleBasedParser:
                 args["date"] = (ctx.today - timedelta(days=1)).isoformat()
             return ToolCall("create_transaction", args) if args else None
 
-        if _QUESTION.search(s) and amount is None:
-            if re.search(r"balance|left in|do i have|இருப்பு", s):
+        if (_QUESTION.search(s) or _TOP_CATEGORY.search(s) or _LOWEST.search(s) or _LARGEST.search(s)
+                or _COUNT.search(s)) and amount is None:
+            if _TOTAL_BALANCE.search(s):
+                metric = "total_balance"
+            elif re.search(r"balance|left in|do i have|இருப்பு", s):
                 metric = "balance"
+            elif _LOWEST.search(s) and re.search(r"\b(entry|transaction|single|one)\b|பதிவு", s):
+                metric = "smallest_expense"
+            elif _LOWEST.search(s):
+                metric = "lowest_category"
+            elif _TOP_CATEGORY.search(s) and not category:
+                metric = "top_category"
+            elif _LARGEST.search(s):
+                metric = "largest_expense"
+            elif _LEFT.search(s):
+                metric = "left"
+            elif _COUNT.search(s):
+                metric = "count"
             elif _INCOME_HINT.search(s):
                 metric = "total_income"
             else:
@@ -170,7 +274,7 @@ class RuleBasedParser:
                 "type": kind,
                 "amount": amount,
                 "account_id": account.id if account else None,
-                "category_id": category.id if (category and category.kind == kind) else None,
+                "category_id": category.id if category else None,
                 "date": when.isoformat(),
                 "note": _note(text, category),
             },
