@@ -10,7 +10,8 @@ import useClickOutside from "../hooks/useClickOutside.js";
 // Keys: Up/Down/Home/End move, Enter or Space choose, Escape closes, and typing
 // a letter jumps to the next option starting with it.
 //
-// options: [{ value, label, Icon, color }]   labelId: id of the field's <label>
+// options: [{ value, label, Icon, color, disabled, badge }]
+//   disabled options are shown but can't be chosen; badge is a small note such as "Coming soon"   labelId: id of the field's <label>
 const Dropdown = forwardRef(function Dropdown(
   { id, labelId, value, onChange, options, placeholder = "Choose", disabled = false, required = false, invalid = false },
   ref
@@ -43,6 +44,7 @@ const Dropdown = forwardRef(function Dropdown(
   }
 
   function choose(index) {
+    if (!options[index] || options[index].disabled) return;
     onChange(options[index].value);
     setOpen(false);
   }
@@ -118,7 +120,8 @@ const Dropdown = forwardRef(function Dropdown(
               id={`${id}-opt-${index}`}
               role="option"
               aria-selected={option.value === value}
-              className={index === active ? "dropdown-opt active" : "dropdown-opt"}
+              aria-disabled={option.disabled || undefined}
+              className={`dropdown-opt${index === active ? " active" : ""}${option.disabled ? " disabled" : ""}`}
               // keep keyboard focus on the button while clicking an option
               onPointerDown={(e) => e.preventDefault()}
               onPointerMove={() => setActive(index)}
@@ -130,6 +133,7 @@ const Dropdown = forwardRef(function Dropdown(
                 </span>
               )}
               <span className="dropdown-value">{option.label}</span>
+              {option.badge && <span className="badge">{option.badge}</span>}
               {option.value === value && (
                 <span className="dropdown-check">
                   <CheckIcon />

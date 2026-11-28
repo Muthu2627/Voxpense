@@ -1,10 +1,13 @@
 // Sample data for the dummy API. Shapes follow the tables in
 // docs/Voxpense_Planning_Notes.md (accounts, categories, transactions).
 
+// Account shape as the server is expected to send it:
+//   type             CASH, BANK, DEBIT_CARD, UPI, CREDIT_CARD or OTHER
+//   opening_balance  balance when the account was added; negative for money owed
 export const accounts = [
-  { id: 1, name: "Cash", type: "CASH", is_default: true },
-  { id: 2, name: "Canara Bank", type: "BANK", is_default: false },
-  { id: 3, name: "HDFC Card", type: "CREDIT_CARD", is_default: false },
+  { id: 1, name: "Cash", type: "CASH", opening_balance: 6200, is_default: true },
+  { id: 2, name: "Canara Bank", type: "BANK", opening_balance: 22000, is_default: false },
+  { id: 3, name: "HDFC Card", type: "CREDIT_CARD", opening_balance: -6400, is_default: false },
 ];
 
 // Category shape as the server sends it:

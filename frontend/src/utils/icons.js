@@ -4,6 +4,9 @@ import CashIcon from "../assets/svgs/cash.svg?react";
 import BankIcon from "../assets/svgs/bank.svg?react";
 import CardIcon from "../assets/svgs/card.svg?react";
 import WalletIcon from "../assets/svgs/wallet.svg?react";
+import UpiIcon from "../assets/svgs/upi.svg?react";
+import LoanIcon from "../assets/svgs/loan.svg?react";
+import InvestmentIcon from "../assets/svgs/investment.svg?react";
 
 // Category icons are found by file name: a category whose `name` is
 // "food_dining" uses assets/svgs/categories/food_dining.svg. To give a new
@@ -59,7 +62,10 @@ const ACCOUNT_ICONS = {
   CASH: icon(CashIcon, "#15803d"), // green
   BANK: icon(BankIcon, "#1d4ed8"), // blue
   DEBIT_CARD: icon(CardIcon, "#0e7490"), // cyan
+  UPI: icon(UpiIcon, "#6d28d9"), // violet
   CREDIT_CARD: icon(CardIcon, "#b45309"), // amber
+  LOAN: icon(LoanIcon, "#be123c"), // red
+  INVESTMENT: icon(InvestmentIcon, "#0f766e"), // teal
 };
 const DEFAULT_ACCOUNT_ICON = icon(WalletIcon, DEFAULT_COLOR);
 
