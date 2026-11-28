@@ -37,11 +37,11 @@ def _find(db: Session, account_id: int) -> Account:
 
 
 def _assert_unique_name(db: Session, name: str, exclude_id: int | None = None) -> None:
-    stmt = select(Account.id).where(func.lower(Account.name_en) == name.lower())
+    stmt = select(Account.id).where(func.lower(Account.name) == name.lower())
     if exclude_id is not None:
         stmt = stmt.where(Account.id != exclude_id)
     if db.scalar(stmt) is not None:
-        raise ApiError(409, f"An account named '{name}' already exists.", "duplicate_name", field="name_en")
+        raise ApiError(409, f"An account named '{name}' already exists.", "duplicate_name", field="name")
 
 
 def _opening_paise(body: AccountIn) -> int:
@@ -51,14 +51,13 @@ def _opening_paise(body: AccountIn) -> int:
 
 
 def _derive_keywords(body: AccountIn) -> list[str]:
-    """Words the voice parser can match. 'SBI Savings' -> ['sbi', 'savings'] (+ Tamil name words)."""
+    """Words the voice parser can match. 'SBI Savings' -> ['sbi', 'savings'].""" 
     if body.keywords is not None:
         return [k.strip().lower() for k in body.keywords if k.strip()]
     words: list[str] = []
-    for name in (body.name_en, body.name_ta or ""):
-        for w in re.split(r"[\s,/()-]+", name.lower()):
-            if len(w) >= 2 and w not in words:
-                words.append(w)
+    for w in re.split(r"[\s,/()-]+", body.name.lower()):
+        if len(w) >= 2 and w not in words:
+            words.append(w)
     return words
 
 
@@ -70,8 +69,7 @@ def _clear_other_defaults(db: Session, keep_id: int | None) -> None:
 
 
 def _apply(account: Account, body: AccountIn) -> None:
-    account.name_en = body.name_en
-    account.name_ta = body.name_ta
+    account.name = body.name
     account.type = body.type
     account.opening_paise = _opening_paise(body)
     is_card = body.type.value == "CREDIT_CARD"
@@ -92,7 +90,7 @@ def list_accounts(db: Session = Depends(get_db)) -> list[AccountOut]:
 
 @router.post("", response_model=AccountOut, status_code=status.HTTP_201_CREATED)
 def create_account(body: AccountIn, db: Session = Depends(get_db)) -> AccountOut:
-    _assert_unique_name(db, body.name_en)
+    _assert_unique_name(db, body.name)
     account = Account()
     _apply(account, body)
 
@@ -111,7 +109,11 @@ def create_account(body: AccountIn, db: Session = Depends(get_db)) -> AccountOut
 @router.put("/{account_id}", response_model=AccountOut)
 def update_account(account_id: int, body: AccountIn, db: Session = Depends(get_db)) -> AccountOut:
     account = _find(db, account_id)
-    _assert_unique_name(db, body.name_en, exclude_id=account.id)
+    _assert_unique_name(db, body.name, exclude_id=account.id)
+    if "type" not in body.model_fields_set:
+        # The schema default (CASH) is for new accounts; an edit that leaves
+        # `type` out must not silently turn a bank account into cash.
+        body.type = account.type
 
     if account.is_default and not body.is_default:
         raise ApiError(
@@ -138,7 +140,7 @@ def delete_account(account_id: int, db: Session = Depends(get_db)) -> Response:
     if entry_count:
         raise ApiError(
             409,
-            f"'{account.name_en}' still has {entry_count} entries. Move or delete them first.",
+            f"'{account.name}' still has {entry_count} entries. Move or delete them first.",
             "account_in_use",
             entry_count=entry_count,
         )

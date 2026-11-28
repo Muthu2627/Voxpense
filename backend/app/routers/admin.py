@@ -1,6 +1,8 @@
-"""POST /api/admin/reset: wipe the book and reload the sample data.
+"""POST /api/admin/reset: wipe the book and load the sample data.
 
-Used by Settings › "Reset sample data" and before a demo. Allowed by default
+This is the only place sample entries come from; a fresh start has just the
+Cash account and the categories. Used by Settings › "Load sample data" and
+before a demo. Allowed by default
 in development; in production (APP_ENV=production) only when ALLOW_RESET=true,
 so a public live link cannot have its data wiped by anyone who finds the URL.
 """

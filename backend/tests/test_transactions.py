@@ -7,8 +7,8 @@ TODAY = date.today()
 
 def _ids(client):
     meta = client.get("/api/meta").json()
-    acc = {a["name_en"]: a["id"] for a in meta["accounts"]}
-    cat = {c["name_en"]: c["id"] for c in meta["categories"]}
+    acc = {a["name"]: a["id"] for a in meta["accounts"]}
+    cat = {c["name"]: c["id"] for c in meta["categories"]}
     return acc, cat
 
 
@@ -60,7 +60,7 @@ def test_filters_by_account_category_and_type(client):
     assert by_card["totals"]["expense"] == _seed_expense_sum(lambda d, c, a: a == "card")
     assert all(i["account_id"] == acc["HDFC Card"] for i in by_card["items"])
 
-    milk = client.get("/api/transactions", params={"period": "all", "category_id": cat["Milk"]}).json()
+    milk = client.get("/api/transactions", params={"period": "all", "category_id": cat["Milk & dairy"]}).json()
     assert milk["count"] == sum(1 for *_, c, _, _, _, _ in EXPENSES if c == "milk")
 
     income = client.get("/api/transactions", params={"period": "all", "type": "INCOME"}).json()
@@ -83,7 +83,7 @@ def test_unknown_period_is_422(client):
 
 
 def _lunch(acc, cat, **over):
-    body = {"type": "EXPENSE", "amount": 200, "account_id": acc["Cash"], "category_id": cat["Food"],
+    body = {"type": "EXPENSE", "amount": 200, "account_id": acc["Cash"], "category_id": cat["Food & dining"],
             "date": TODAY.isoformat(), "note": "  Lunch ", "source": "AI_SPEECH"}
     body.update(over)
     return body
@@ -105,7 +105,7 @@ def test_create_income_raises_balance_and_keeps_paise(client):
     acc, cat = _ids(client)
     before = {a["id"]: a["balance"] for a in client.get("/api/accounts").json()}
     res = client.post("/api/transactions", json={"type": "INCOME", "amount": 1500.5, "account_id": acc["Canara Bank"],
-                                                 "category_id": cat["Gift & other"], "date": TODAY.isoformat()})
+                                                 "category_id": cat["Gift received"], "date": TODAY.isoformat()})
     assert res.status_code == 201 and res.json()["amount"] == 1500.5
     after = {a["id"]: a["balance"] for a in client.get("/api/accounts").json()}
     assert after[acc["Canara Bank"]] == before[acc["Canara Bank"]] + 1500.5
@@ -138,7 +138,7 @@ def test_update_moves_entry_between_accounts(client):
     row = client.post("/api/transactions", json=_lunch(acc, cat)).json()
     res = client.put(f"/api/transactions/{row['id']}", json=_lunch(acc, cat, amount=250, account_id=acc["Canara Bank"]))
     assert res.status_code == 200 and res.json()["amount"] == 250
-    balances = {a["name_en"]: a["balance"] for a in client.get("/api/accounts").json()}
+    balances = {a["name"]: a["balance"] for a in client.get("/api/accounts").json()}
     cash_spent = _seed_expense_sum(lambda d, c, a: a == "cash")
     assert balances["Cash"] == 6200 - cash_spent  # lunch no longer on cash
     assert client.put("/api/transactions/999", json=_lunch(acc, cat)).status_code == 404
@@ -149,7 +149,7 @@ def test_delete_restores_balance(client):
     row = client.post("/api/transactions", json=_lunch(acc, cat)).json()
     assert client.delete(f"/api/transactions/{row['id']}").status_code == 204
     assert client.delete(f"/api/transactions/{row['id']}").status_code == 404
-    balances = {a["name_en"]: a["balance"] for a in client.get("/api/accounts").json()}
+    balances = {a["name"]: a["balance"] for a in client.get("/api/accounts").json()}
     assert balances["Cash"] == 6200 - _seed_expense_sum(lambda d, c, a: a == "cash")
 
 

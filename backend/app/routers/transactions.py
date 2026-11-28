@@ -59,7 +59,7 @@ def _validate_refs(db: Session, body: TransactionIn) -> None:
     if category.kind != body.type:
         raise ApiError(
             422,
-            f"'{category.name_en}' is {_article(category.kind.value)} category and cannot be used for "
+            f"'{category.name}' is {_article(category.kind.value)} category and cannot be used for "
             f"{_article(body.type.value)} entry.",
             "category_kind_mismatch",
             field="category_id",

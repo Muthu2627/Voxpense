@@ -27,8 +27,7 @@ ToolName = Literal["create_transaction", "fetch_report", "ask_followup"]
 @dataclass
 class AccountRef:
     id: int
-    name_en: str
-    name_ta: str | None
+    name: str
     type: str  # "CASH", "BANK", ...
     keywords: list[str]
     is_default: bool = False
@@ -38,8 +37,7 @@ class AccountRef:
 class CategoryRef:
     id: int
     kind: str  # "EXPENSE" or "INCOME"
-    name_en: str
-    name_ta: str | None
+    name: str
     keywords: list[str]
 
 

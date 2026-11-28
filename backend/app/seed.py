@@ -4,9 +4,12 @@ Dates are relative to *today*, so Home always shows a live-looking fortnight
 no matter when the judges run `docker compose up`. The pension lands on the
 1st of the current month.
 
-seed_if_empty()  -> loads everything when the accounts table is empty.
-reset_and_seed() -> wipes all four tables and loads everything again
-                    (Settings › "Reset sample data").
+ensure_baseline() -> runs at every startup: makes sure the book has at least
+                     one account (Cash, the default) and the standard categories.
+                     Does nothing if they exist. Never adds entries.
+reset_and_seed()  -> the ONLY way sample data gets in: wipes all four tables and
+                     loads the sample book (POST /api/admin/reset, Settings ›
+                     "Load sample data").
 """
 
 from __future__ import annotations
@@ -30,15 +33,15 @@ from .models import (
 # key -> row; the key is only used inside this file to link entries to accounts.
 ACCOUNTS: dict[str, dict] = {
     "cash": dict(
-        name_en="Cash", name_ta="ரொக்கம்", type=AccountType.CASH, opening_paise=6200_00, is_default=True,
+        name="Cash", type=AccountType.CASH, opening_paise=6200_00, is_default=True,
         keywords=["cash", "in hand", "ரொக்கம்", "கையில", "காசு", "கேஷ்", "பணமாக"],
     ),
     "bank": dict(
-        name_en="Canara Bank", name_ta="கனரா வங்கி", type=AccountType.BANK, opening_paise=22000_00,
+        name="Canara Bank", type=AccountType.BANK, opening_paise=22000_00,
         keywords=["bank", "canara", "upi", "gpay", "google pay", "phonepe", "paytm", "வங்கி", "கனரா", "பேங்க்", "ஜிபே"],
     ),
     "card": dict(
-        name_en="HDFC Card", name_ta="HDFC கார்டு", type=AccountType.CREDIT_CARD, opening_paise=-6400_00,
+        name="HDFC Card", type=AccountType.CREDIT_CARD, opening_paise=-6400_00,
         bill_day=5, due_day=25, autopay=False,
         keywords=["card", "hdfc", "credit", "கார்டு", "கிரெடிட்"],
     ),
@@ -46,34 +49,89 @@ ACCOUNTS: dict[str, dict] = {
 
 # --- categories --------------------------------------------------------------
 CATEGORIES: dict[str, dict] = {
-    "food": dict(kind=EntryKind.EXPENSE, name_en="Food", name_ta="உணவு", color="--c2",
+    # Order matters: a fresh database numbers these 1..30 in this order.
+    # The keys are only used inside this file to link the sample entries.
+    # --- expenses (1-22) ---
+    "food": dict(kind=EntryKind.EXPENSE, name="Food & dining", color="--c2",
                  keywords=["lunch", "dinner", "breakfast", "food", "tea", "coffee", "snack", "snacks", "hotel", "meal",
-                           "tiffin", "biryani", "சாப்பாடு", "உணவு", "டீ", "காபி", "டிபன்"]),
-    "groceries": dict(kind=EntryKind.EXPENSE, name_en="Groceries", name_ta="மளிகை", color="--c3",
-                      keywords=["grocery", "groceries", "rice", "oil", "dal", "provisions", "மளிகை", "அரிசி", "எண்ணெய்"]),
-    "veg": dict(kind=EntryKind.EXPENSE, name_en="Vegetables", name_ta="காய்கறி", color="--c8",
-                keywords=["vegetable", "vegetables", "veggies", "tomato", "onion", "sabzi", "காய்கறி", "தக்காளி", "வெங்காயம்"]),
-    "milk": dict(kind=EntryKind.EXPENSE, name_en="Milk", name_ta="பால்", color="--c6",
-                 keywords=["milk", "curd", "பால்", "தயிர்"]),
-    "travel": dict(kind=EntryKind.EXPENSE, name_en="Travel", name_ta="பயணம்", color="--c1",
-                   keywords=["bus", "auto", "train", "taxi", "cab", "uber", "ola", "metro", "ticket", "travel",
-                             "பஸ்", "ஆட்டோ", "பயணம்", "ரயில்", "டிக்கெட்"]),
-    "petrol": dict(kind=EntryKind.EXPENSE, name_en="Petrol", name_ta="பெட்ரோல்", color="--c7",
-                   keywords=["petrol", "diesel", "fuel", "பெட்ரோல்", "டீசல்"]),
-    "medicine": dict(kind=EntryKind.EXPENSE, name_en="Medicine", name_ta="மருந்து", color="--c5",
-                     keywords=["medicine", "medicines", "tablet", "tablets", "pharmacy", "doctor", "hospital", "clinic",
-                               "மருந்து", "மாத்திரை", "டாக்டர்", "மருத்துவ"]),
-    "bills": dict(kind=EntryKind.EXPENSE, name_en="Bills", name_ta="கட்டணங்கள்", color="--c4",
+                           "tiffin", "biryani", "restaurant", "swiggy", "zomato",
+                           "சாப்பாடு", "உணவு", "டீ", "காபி", "டிபன்", "ஹோட்டல்"]),
+    "groceries": dict(kind=EntryKind.EXPENSE, name="Groceries", color="--c3",
+                      keywords=["grocery", "groceries", "rice", "oil", "dal", "provisions", "sugar", "atta",
+                                "மளிகை", "அரிசி", "எண்ணெய்", "பருப்பு", "சர்க்கரை"]),
+    "veg": dict(kind=EntryKind.EXPENSE, name="Vegetables & fruits", color="--c8",
+                keywords=["vegetable", "vegetables", "veggies", "tomato", "onion", "sabzi", "fruit", "fruits", "banana", "apple",
+                          "காய்கறி", "தக்காளி", "வெங்காயம்", "பழம்", "பழங்கள்", "வாழைப்பழம்"]),
+    "milk": dict(kind=EntryKind.EXPENSE, name="Milk & dairy", color="--c6",
+                 keywords=["milk", "curd", "paneer", "ghee", "butter", "பால்", "தயிர்", "நெய்", "பன்னீர்"]),
+    "rent": dict(kind=EntryKind.EXPENSE, name="House rent", color="--c1",
+                 keywords=["rent", "house rent", "வாடகை"]),
+    "bills": dict(kind=EntryKind.EXPENSE, name="Bills & utilities", color="--c4",
                   keywords=["electricity", "current bill", "eb bill", "bill", "recharge", "gas", "cylinder", "wifi",
-                            "மின்", "கரண்ட்", "கேஸ்", "ரீசார்ஜ்", "கட்டணம்", "பில்"]),
-    "other": dict(kind=EntryKind.EXPENSE, name_en="Other", name_ta="மற்றவை", color="--ink-2",
-                  keywords=["misc", "மற்றவை"]),
-    "pension": dict(kind=EntryKind.INCOME, name_en="Pension", name_ta="ஓய்வூதியம்", color="--c3",
+                            "broadband", "water bill", "phone bill", "dth",
+                            "மின்", "கரண்ட்", "கேஸ்", "ரீசார்ஜ்", "கட்டணம்", "பில்", "தண்ணீர் பில்"]),
+    "travel": dict(kind=EntryKind.EXPENSE, name="Travel", color="--c1",
+                   keywords=["bus", "auto", "train", "taxi", "cab", "uber", "ola", "metro", "ticket", "travel", "rapido",
+                             "பஸ்", "ஆட்டோ", "பயணம்", "ரயில்", "டிக்கெட்"]),
+    "petrol": dict(kind=EntryKind.EXPENSE, name="Fuel", color="--c7",
+                   keywords=["petrol", "diesel", "fuel", "cng", "பெட்ரோல்", "டீசல்", "எரிபொருள்"]),
+    "medicine": dict(kind=EntryKind.EXPENSE, name="Medical", color="--c5",
+                     keywords=["medicine", "medicines", "tablet", "tablets", "pharmacy", "doctor", "hospital", "clinic",
+                               "medical", "scan", "lab test",
+                               "மருந்து", "மாத்திரை", "டாக்டர்", "மருத்துவ", "மருத்துவம்", "ஆஸ்பத்திரி"]),
+    "education": dict(kind=EntryKind.EXPENSE, name="Education", color="--c2",
+                      keywords=["school", "school fees", "fees", "tuition", "college", "books", "notebook", "exam",
+                                "கல்வி", "பள்ளி", "ஸ்கூல்", "டியூஷன்", "புத்தகம்", "ஃபீஸ்"]),
+    "shopping": dict(kind=EntryKind.EXPENSE, name="Shopping", color="--c3",
+                     keywords=["shopping", "amazon", "flipkart", "meesho", "online order", "ஷாப்பிங்", "அமேசான்"]),
+    "clothes": dict(kind=EntryKind.EXPENSE, name="Clothes", color="--c8",
+                    keywords=["clothes", "dress", "shirt", "saree", "pant", "chappal", "shoes", "footwear",
+                              "துணி", "சட்டை", "சேலை", "ஆடை", "செருப்பு"]),
+    "household": dict(kind=EntryKind.EXPENSE, name="Household items", color="--c6",
+                      keywords=["household", "bucket", "broom", "detergent", "utensils", "mop", "plastic",
+                                "வீட்டு சாமான்", "சோப்பு பவுடர்", "பாத்திரம்", "துடைப்பம்"]),
+    "personal": dict(kind=EntryKind.EXPENSE, name="Personal care", color="--c4",
+                     keywords=["soap", "shampoo", "haircut", "salon", "barber", "parlour", "cosmetics", "toothpaste",
+                               "சோப்பு", "ஷாம்பு", "முடி வெட்ட", "சலூன்", "பார்லர்"]),
+    "donation": dict(kind=EntryKind.EXPENSE, name="Gift & donation", color="--c7",
+                     keywords=["donation", "donated", "donate", "gift given", "gift for", "charity", "temple offering", "hundi", "moi",
+                               "நன்கொடை", "உண்டியல்", "மொய்", "பரிசு கொடுத்தேன்"]),
+    "emi": dict(kind=EntryKind.EXPENSE, name="EMI & loan payments", color="--c5",
+                keywords=["emi", "loan", "loan payment", "instalment", "installment", "chit",
+                          "கடன்", "தவணை", "சீட்டு"]),
+    "insurance": dict(kind=EntryKind.EXPENSE, name="Insurance", color="--c1",
+                      keywords=["insurance", "lic", "premium", "policy", "காப்பீடு", "இன்சூரன்ஸ்", "பாலிசி"]),
+    "taxes": dict(kind=EntryKind.EXPENSE, name="Taxes", color="--c2",
+                  keywords=["tax", "taxes", "property tax", "income tax", "gst", "வரி", "சொத்து வரி"]),
+    "entertainment": dict(kind=EntryKind.EXPENSE, name="Entertainment", color="--c3",
+                          keywords=["movie", "movies", "movie ticket", "movie tickets", "cinema", "theatre", "netflix", "hotstar", "outing", "park", "game",
+                                    "படம்", "சினிமா", "தியேட்டர்", "பொழுதுபோக்கு"]),
+    "repairs": dict(kind=EntryKind.EXPENSE, name="Repairs & maintenance", color="--c8",
+                    keywords=["repair", "repairs", "service", "plumber", "electrician", "mechanic", "maintenance", "painting",
+                              "பழுது", "ரிப்பேர்", "சர்வீஸ்", "பிளம்பர்", "எலக்ட்ரீஷியன்"]),
+    "bank_charges": dict(kind=EntryKind.EXPENSE, name="Bank charges", color="--c6",
+                         keywords=["bank charge", "bank charges", "atm fee", "sms charge", "annual fee", "penalty",
+                                   "வங்கி கட்டணம்", "ஏடிஎம் கட்டணம்"]),
+    "other": dict(kind=EntryKind.EXPENSE, name="Other expenses", color="--ink-2",
+                  keywords=["misc", "other", "மற்றவை", "மற்ற"]),
+    # --- income (23-30) ---
+    "salary": dict(kind=EntryKind.INCOME, name="Salary", color="--c1",
+                   keywords=["salary", "wages", "சம்பளம்", "கூலி"]),
+    "pension": dict(kind=EntryKind.INCOME, name="Pension", color="--c3",
                     keywords=["pension", "ஓய்வூதியம்", "பென்ஷன்"]),
-    "salary": dict(kind=EntryKind.INCOME, name_en="Salary", name_ta="சம்பளம்", color="--c1",
-                   keywords=["salary", "சம்பளம்"]),
-    "gift": dict(kind=EntryKind.INCOME, name_en="Gift & other", name_ta="அன்பளிப்பு", color="--c4",
-                 keywords=["gift", "அன்பளிப்பு", "பரிசு"]),
+    "interest": dict(kind=EntryKind.INCOME, name="Interest", color="--c2",
+                     keywords=["interest", "fd interest", "dividend", "வட்டி"]),
+    "benefit": dict(kind=EntryKind.INCOME, name="Government benefit", color="--c5",
+                    keywords=["government", "govt", "scheme", "benefit", "subsidy", "scholarship", "magalir urimai",
+                              "அரசு", "உதவித்தொகை", "திட்டம்", "மகளிர் உரிமை"]),
+    "gift": dict(kind=EntryKind.INCOME, name="Gift received", color="--c4",
+                 keywords=["gift", "gift received", "got gift", "அன்பளிப்பு", "பரிசு", "பரிசு வந்தது"]),
+    "refund": dict(kind=EntryKind.INCOME, name="Refund & cashback", color="--c6",
+                   keywords=["refund", "cashback", "cash back", "reimbursement", "ரீஃபண்ட்", "கேஷ்பேக்", "திரும்ப"]),
+    "sold": dict(kind=EntryKind.INCOME, name="Sold items", color="--c7",
+                 keywords=["sold", "sale", "old paper", "scrap", "விற்றேன்", "விற்பனை", "பழைய பேப்பர்"]),
+    "other_income": dict(kind=EntryKind.INCOME, name="Other income", color="--c8",
+                         keywords=["other income", "மற்ற வருமானம்"]),
 }
 
 # --- entries -----------------------------------------------------------------
@@ -138,13 +196,24 @@ def seed(db: Session, today: date | None = None) -> None:
     db.commit()
 
 
-def seed_if_empty(db: Session) -> bool:
-    """Seed only when there are no accounts yet. Returns True if it seeded."""
-    has_accounts = db.scalar(select(Account.id).limit(1)) is not None
-    if has_accounts:
-        return False
-    seed(db)
-    return True
+def ensure_baseline(db: Session) -> bool:
+    """Guarantee the minimum the app needs to take an entry: a Cash account
+    (marked default) and the standard categories. Entries are never added here.
+
+    Returns True if anything was inserted. Safe to call on every startup.
+    """
+    inserted = False
+    if db.scalar(select(Account.id).limit(1)) is None:
+        cash = dict(ACCOUNTS["cash"], opening_paise=0, is_default=True)  # a real book starts at ₹0
+        db.add(Account(**cash))
+        inserted = True
+    if db.scalar(select(Category.id).limit(1)) is None:
+        db.add_all(Category(sort_order=i, **row) for i, row in enumerate(CATEGORIES.values()))
+        inserted = True
+    if inserted:
+        db.commit()
+    return inserted
+
 
 
 def reset_and_seed(db: Session) -> None:

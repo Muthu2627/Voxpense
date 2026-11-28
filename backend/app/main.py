@@ -3,8 +3,9 @@
 One FastAPI app that serves the JSON API under /api and the built React app
 for every other path, so `docker compose up` gives a single site on port 3000.
 
-Startup (the `lifespan` function): create the tables if they do not exist,
-then load the sample book when the database is empty.
+Startup (the `lifespan` function): create the tables if they do not exist and
+make sure a default Cash account and the standard categories exist. Sample
+entries are never loaded at startup; POST /api/admin/reset loads them on demand.
 """
 
 from contextlib import asynccontextmanager
@@ -19,7 +20,7 @@ from .ai.engine import get_understander
 from .config import settings
 from .errors import install_error_handlers
 from .routers import accounts, admin, ai, ai_requests, meta, summary, transactions
-from .seed import seed_if_empty
+from .seed import ensure_baseline
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -27,9 +28,8 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     database.create_tables()
-    if settings.seed_on_start:
-        with database.SessionLocal() as session:
-            seed_if_empty(session)
+    with database.SessionLocal() as session:
+        ensure_baseline(session)  # a default Cash account + the categories, so the book is never empty
     yield
 
 

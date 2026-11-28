@@ -37,8 +37,7 @@ class ApiModel(BaseModel):
 class CategoryOut(ApiModel):
     id: int
     kind: EntryKind
-    name_en: str
-    name_ta: str | None = None
+    name: str
     color: str
     keywords: list[str] = Field(default_factory=list)
     sort_order: int = 0
@@ -46,8 +45,7 @@ class CategoryOut(ApiModel):
 
 class AccountOut(ApiModel):
     id: int
-    name_en: str
-    name_ta: str | None = None
+    name: str
     type: AccountType
     opening: int | float  # rupees; negative for card/loan (amount owed)
     balance: int | float  # rupees today: opening + income - expense
@@ -76,14 +74,17 @@ class MetaOut(ApiModel):
 class AccountIn(BaseModel):
     """Body of POST /api/accounts and PUT /api/accounts/{id}.
 
+    `type` defaults to CASH, so a plain {"name": "Wallet"} makes a cash
+    account; pass BANK, CREDIT_CARD, ... to create other kinds. On PUT a body
+    without `type` keeps the account's current type.
+
     `opening` is what the user types: a plain positive number. For CREDIT_CARD
     and LOAN it means "amount owed", and the router stores it as a negative
-    opening balance. Example: {"name_en": "SBI Savings", "type": "BANK", "opening": 15000}
+    opening balance. Example: {"name": "SBI Savings", "type": "BANK", "opening": 15000}
     """
 
-    name_en: str = Field(min_length=1, max_length=60)
-    name_ta: str | None = Field(default=None, max_length=60)
-    type: AccountType
+    name: str = Field(min_length=1, max_length=60)  # any language, stored as sent
+    type: AccountType = AccountType.CASH
     opening: float = Field(default=0, ge=0, le=100_000_000)  # rupees, up to ₹10 crore
     is_default: bool = False
     bill_day: int | None = Field(default=None, ge=1, le=31)
@@ -91,10 +92,10 @@ class AccountIn(BaseModel):
     autopay: bool = False
     keywords: list[str] | None = None  # None -> derived from the name
 
-    @field_validator("name_en", "name_ta")
+    @field_validator("name")
     @classmethod
-    def _strip(cls, v: str | None) -> str | None:
-        return v.strip() if isinstance(v, str) else v
+    def _strip(cls, v: str) -> str:
+        return v.strip()
 
 
 # --- transactions ------------------------------------------------------------

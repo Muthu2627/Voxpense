@@ -87,8 +87,7 @@ class Account(Base):
     __tablename__ = "accounts"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    name_en: Mapped[str] = mapped_column(String(60), nullable=False)
-    name_ta: Mapped[str | None] = mapped_column(String(60))
+    name: Mapped[str] = mapped_column(String(60), nullable=False)  # stored exactly as the request sent it
     type: Mapped[AccountType] = mapped_column(_enum(AccountType), nullable=False)
     # Negative for CREDIT_CARD / LOAN: the amount owed when the book started.
     opening_paise: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -111,7 +110,7 @@ class Account(Base):
 
 
 # Unique account name, ignoring case ("Cash" and "cash" are the same account).
-Index("ux_accounts_name_en_lower", Account.name_en.collate("NOCASE"), unique=True)
+Index("ux_accounts_name_lower", Account.name.collate("NOCASE"), unique=True)
 
 
 class Category(Base):
@@ -119,8 +118,7 @@ class Category(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     kind: Mapped[EntryKind] = mapped_column(_enum(EntryKind), nullable=False)
-    name_en: Mapped[str] = mapped_column(String(60), nullable=False)
-    name_ta: Mapped[str | None] = mapped_column(String(60))
+    name: Mapped[str] = mapped_column(String(60), nullable=False)  # stored exactly as the request sent it
     color: Mapped[str] = mapped_column(String(20), nullable=False, default="--c1")  # CSS token
     keywords: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

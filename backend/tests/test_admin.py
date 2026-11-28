@@ -3,11 +3,11 @@ from app.seed import ACCOUNTS, CATEGORIES, EXPENSES
 
 def test_reset_restores_sample_book(client):
     meta = client.get("/api/meta").json()
-    cash = next(a["id"] for a in meta["accounts"] if a["name_en"] == "Cash")
-    food = next(c["id"] for c in meta["categories"] if c["name_en"] == "Food")
+    cash = next(a["id"] for a in meta["accounts"] if a["name"] == "Cash")
+    food = next(c["id"] for c in meta["categories"] if c["name"] == "Food & dining")
     client.post("/api/transactions", json={"type": "EXPENSE", "amount": 999, "account_id": cash, "category_id": food,
                                            "date": meta["today"]})
-    client.post("/api/accounts", json={"name_en": "Temp", "type": "CASH"})
+    client.post("/api/accounts", json={"name": "Temp", "type": "CASH"})
     client.post("/api/ai", json={"text": "Lunch 200 cash"})
 
     res = client.post("/api/admin/reset")

@@ -24,7 +24,7 @@ Deadline: 30 Nov 11:59 PM. Judges run `docker compose up` on a fresh clone with 
 3. **Works with no key.** Engine selection: Gemini if `GEMINI_API_KEY` set → Gemma on 429 → rule-based parser if no key or both fail. `/api/health` and `/api/meta` report which engine is active so the UI can show "Gemini key not set".
 4. **One default book, no login.** Tables carry no `user_id`/`book_id` for the prototype (roadmap slide).
 5. **Money is integer paise in the DB, rupees in the API.** No float drift; `250` in, `250` out.
-6. **Seed data is relative to today** so Home always shows a live-looking fortnight, and a Render restart (ephemeral disk) re-seeds cleanly.
+6. **Sample data is loaded only by `POST /api/admin/reset`**, dated relative to today so Home shows a live-looking fortnight. Startup creates just a default Cash account and the categories.
 
 ---
 
@@ -36,7 +36,7 @@ File: `data/voxpense.db` (Docker volume `voxpense-data:/app/data`). `DATABASE_UR
 | column | type | notes |
 | --- | --- | --- |
 | id | INTEGER PK | |
-| name_en, name_ta | TEXT | `name_en` unique, case-insensitive |
+| name | TEXT | unique, case-insensitive; stored exactly as sent |
 | type | TEXT enum | CASH, BANK, DEBIT_CARD, UPI, CREDIT_CARD, LOAN, INVESTMENT, OTHER |
 | opening_paise | INTEGER | negative for CREDIT_CARD / LOAN (stored as owed) |
 | is_default | BOOLEAN | exactly one row true; set in a transaction |
@@ -50,7 +50,7 @@ File: `data/voxpense.db` (Docker volume `voxpense-data:/app/data`). `DATABASE_UR
 | --- | --- | --- |
 | id | INTEGER PK | |
 | kind | TEXT enum | EXPENSE, INCOME |
-| name_en, name_ta | TEXT | |
+| name | TEXT | stored exactly as sent |
 | color | TEXT | CSS token name from the prototype (`--c2`) |
 | keywords | JSON list | from `CATS` in the prototype |
 | sort_order | INTEGER | |
@@ -102,7 +102,7 @@ Settings like language, read-aloud and speech rate stay in the browser (localSto
 
 ### Accounts
 - `GET /api/accounts` → each with `balance` (opening + income − expense) and `owed` flag for card/loan.
-- `POST /api/accounts` `{name_en, name_ta?, type, opening, is_default?, bill_day?, due_day?, autopay?}` → 201. Card/loan `opening` is the amount owed as a positive number; stored negative. 409 on duplicate name.
+- `POST /api/accounts` `{name, type?, opening, is_default?, bill_day?, due_day?, autopay?}` → 201. Card/loan `opening` is the amount owed as a positive number; stored negative. 409 on duplicate name.
 - `PUT /api/accounts/{id}` same body; response includes `balance_today`.
 - `DELETE /api/accounts/{id}` → 204; **409** `{detail, entry_count}` while entries use it; **409** if it is the last account. Deleting the default moves the default to the first remaining account.
 
@@ -128,7 +128,7 @@ Settings like language, read-aloud and speech rate stay in the browser (localSto
 - `PATCH /api/ai-requests/{id}` `{outcome: "CANCELLED"|"FAILED"|"ANSWERED", followups?, edited?}` → for outcomes that happen without a save.
 
 ### Admin
-- `POST /api/admin/reset` → wipes and re-seeds (Settings › Reset sample data). Disabled when `APP_ENV=production` unless `ALLOW_RESET=true`.
+- `POST /api/admin/reset` → wipes and loads the sample book (Settings › Load sample data); the only source of sample entries. Disabled when `APP_ENV=production` unless `ALLOW_RESET=true`.
 
 Error shape everywhere: `{detail: "message", code: "snake_case", field?: "name"}` so the UI can name the missing field.
 
@@ -140,7 +140,7 @@ Error shape everywhere: `{detail: "message", code: "snake_case", field?: "name"}
 backend/
   app/
     main.py          app factory, CORS (dev only), routers, SPA catch-all
-    config.py        GEMINI_API_KEY, DATABASE_URL, SEED_ON_START, APP_ENV, LOG_AI_TEXT
+    config.py        GEMINI_API_KEY, DATABASE_URL, APP_ENV, ALLOW_RESET, LOG_AI_TEXT
     db.py            engine, SessionLocal, get_db, create_all on startup
     models.py        the four tables
     schemas.py       Pydantic in/out models (rupees ⇄ paise conversion here)
@@ -167,7 +167,6 @@ services:
     environment:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       DATABASE_URL: sqlite:////app/data/voxpense.db
-      SEED_ON_START: "true"
     volumes:
       - voxpense-data:/app/data
     healthcheck:
@@ -184,7 +183,7 @@ Dockerfile: keep the two stages; add `RUN mkdir -p /app/data`; pin base images; 
 Fresh-clone checklist (run on a second machine or after installing Docker here):
 1. `git clone … && cd Voxpense && docker compose up --build` with no `.env`.
 2. `http://localhost:3000` shows Home with seeded data, voice panel says "Gemini key not set", "Lunch 200 cash" works through the parser.
-3. `docker compose down -v && docker compose up` re-seeds.
+3. `docker compose down -v && docker compose up` starts a fresh book; `POST /api/admin/reset` loads the sample data.
 
 Hosting: Render free web service from the Dockerfile; `GEMINI_API_KEY` set in Render's environment only; `PORT` honoured (Render injects it) → start command `uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-3000}`; cron-job.org ping to `/api/health` every 10 min; data resets on restart, which the seed handles.
 
@@ -210,6 +209,6 @@ Hand-offs: freeze sections 3 and 4 of this file with Muthu and the frontend befo
 
 - **No Docker locally.** Install Docker Desktop (or Colima + docker-compose) before step 6, or arrange the fresh-clone test on a teammate's laptop.
 - **ID style.** The prototype uses string ids (`cash`, `food`); the API uses integers. The frontend needs to key on ids from `/api/meta`, not the slugs.
-- **Hindi** is text-only if at all; schema has `name_ta`/`name_en` only. Add `name_hi` later, not now.
+- **Other languages** need no schema change: `name` is one column holding whatever the user typed, and keywords already mix scripts.
 - **Period "week"** starts Monday in the prototype; `resolve_period()` must match (Python `weekday()` makes this natural).
 - **Render free tier** sleeps and wipes disk; both handled, but the first request after sleep takes ~30 s. Mention in the demo video or warm it up before recording.

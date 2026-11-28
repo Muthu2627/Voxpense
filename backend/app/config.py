@@ -28,10 +28,6 @@ class Settings:
         default_db = f"sqlite:///{BACKEND_DIR / 'data' / 'voxpense.db'}"
         self.database_url: str = os.getenv("DATABASE_URL", default_db).strip() or default_db
 
-        # Load sample accounts, categories and two weeks of entries when the
-        # database is empty. Judges and the live demo both rely on this.
-        self.seed_on_start: bool = _env_bool("SEED_ON_START", True)
-
         # "development" or "production". Production disables the reset endpoint
         # unless ALLOW_RESET is set.
         self.app_env: str = os.getenv("APP_ENV", "development").strip().lower()

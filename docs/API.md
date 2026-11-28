@@ -17,7 +17,7 @@ Status: every route the prototype needs is in. Gemini understanding (Muthu) plug
 - **Money is in rupees** as a plain number: `250`, `199.5`, `-8000`. The server stores paise internally; you never see paise.
 - **Dates** are ISO strings: `"2026-11-28"`.
 - **Credit card and loan accounts** hold money owed. Their `opening` and `balance` are **negative**, and `is_owed` is `true`. Show `-8000` as "₹8,000 due".
-- `name_en` is always present; `name_ta` may be `null`. Display `name_ta` when the app language is Tamil and it is not null, else `name_en`.
+- Account and category names are one field, `name`, stored exactly as sent. Type it in Tamil, English or mixed; the server never translates it.
 - `keywords` are for the voice parser. The UI can ignore them.
 
 ### Error shape (every non-2xx response)
@@ -26,7 +26,7 @@ Status: every route the prototype needs is in. Gemini understanding (Muthu) plug
 {
   "detail": "An account named 'cash' already exists.",
   "code": "duplicate_name",
-  "field": "name_en"
+  "field": "name"
 }
 ```
 
@@ -84,45 +84,63 @@ No parameters. One call that returns everything the UI needs to boot.
   "gemini_key_set": false,
   "accounts": [
     {
-      "id": 1, "name_en": "Cash", "name_ta": "ரொக்கம்", "type": "CASH",
+      "id": 1, "name": "Cash", "type": "CASH",
       "opening": 6200, "balance": 4275, "is_owed": false, "is_default": true,
       "bill_day": null, "due_day": null, "autopay": false,
       "keywords": ["cash", "in hand", "ரொக்கம்", "கையில", "காசு", "கேஷ்", "பணமாக"]
     },
     {
-      "id": 2, "name_en": "Canara Bank", "name_ta": "கனரா வங்கி", "type": "BANK",
+      "id": 2, "name": "Canara Bank", "type": "BANK",
       "opening": 22000, "balance": 40940, "is_owed": false, "is_default": false,
       "bill_day": null, "due_day": null, "autopay": false,
       "keywords": ["bank", "canara", "upi", "gpay", "google pay", "phonepe", "paytm", "வங்கி", "கனரா", "பேங்க்", "ஜிபே"]
     },
     {
-      "id": 3, "name_en": "HDFC Card", "name_ta": "HDFC கார்டு", "type": "CREDIT_CARD",
+      "id": 3, "name": "HDFC Card", "type": "CREDIT_CARD",
       "opening": -6400, "balance": -8000, "is_owed": true, "is_default": false,
       "bill_day": 5, "due_day": 25, "autopay": false,
       "keywords": ["card", "hdfc", "credit", "கார்டு", "கிரெடிட்"]
     }
   ],
   "categories": [
-    { "id": 1, "kind": "EXPENSE", "name_en": "Food", "name_ta": "உணவு", "color": "--c2", "sort_order": 0,
-      "keywords": ["lunch", "dinner", "breakfast", "food", "tea", "coffee", "snack", "snacks", "hotel", "meal", "tiffin", "biryani", "சாப்பாடு", "உணவு", "டீ", "காபி", "டிபன்"] },
-    { "id": 2, "kind": "EXPENSE", "name_en": "Groceries", "name_ta": "மளிகை", "color": "--c3", "sort_order": 1, "keywords": ["..."] },
-    { "id": 3, "kind": "EXPENSE", "name_en": "Vegetables", "name_ta": "காய்கறி", "color": "--c8", "sort_order": 2, "keywords": ["..."] },
-    { "id": 4, "kind": "EXPENSE", "name_en": "Milk", "name_ta": "பால்", "color": "--c6", "sort_order": 3, "keywords": ["..."] },
-    { "id": 5, "kind": "EXPENSE", "name_en": "Travel", "name_ta": "பயணம்", "color": "--c1", "sort_order": 4, "keywords": ["..."] },
-    { "id": 6, "kind": "EXPENSE", "name_en": "Petrol", "name_ta": "பெட்ரோல்", "color": "--c7", "sort_order": 5, "keywords": ["..."] },
-    { "id": 7, "kind": "EXPENSE", "name_en": "Medicine", "name_ta": "மருந்து", "color": "--c5", "sort_order": 6, "keywords": ["..."] },
-    { "id": 8, "kind": "EXPENSE", "name_en": "Bills", "name_ta": "கட்டணங்கள்", "color": "--c4", "sort_order": 7, "keywords": ["..."] },
-    { "id": 9, "kind": "EXPENSE", "name_en": "Other", "name_ta": "மற்றவை", "color": "--ink-2", "sort_order": 8, "keywords": ["..."] },
-    { "id": 10, "kind": "INCOME", "name_en": "Pension", "name_ta": "ஓய்வூதியம்", "color": "--c3", "sort_order": 9, "keywords": ["..."] },
-    { "id": 11, "kind": "INCOME", "name_en": "Salary", "name_ta": "சம்பளம்", "color": "--c1", "sort_order": 10, "keywords": ["..."] },
-    { "id": 12, "kind": "INCOME", "name_en": "Gift & other", "name_ta": "அன்பளிப்பு", "color": "--c4", "sort_order": 11, "keywords": ["..."] }
+    { "id": 1, "kind": "EXPENSE", "name": "Food & dining", "color": "--c2", "sort_order": 0,
+      "keywords": ["lunch", "dinner", "breakfast", "food", "tea", "coffee", "snack", "hotel", "meal", "tiffin", "biryani", "சாப்பாடு", "உணவு", "டீ", "காபி", "டிபன்"] },
+    { "id": 2, "kind": "EXPENSE", "name": "Groceries", "color": "--c3", "sort_order": 1, "keywords": ["..."] },
+    { "id": 3, "kind": "EXPENSE", "name": "Vegetables & fruits", "color": "--c8", "sort_order": 2, "keywords": ["..."] },
+    { "id": 4, "kind": "EXPENSE", "name": "Milk & dairy", "color": "--c6", "sort_order": 3, "keywords": ["..."] },
+    { "id": 5, "kind": "EXPENSE", "name": "House rent", "color": "--c1", "sort_order": 4, "keywords": ["..."] },
+    { "id": 6, "kind": "EXPENSE", "name": "Bills & utilities", "color": "--c4", "sort_order": 5, "keywords": ["..."] },
+    { "id": 7, "kind": "EXPENSE", "name": "Travel", "color": "--c1", "sort_order": 6, "keywords": ["..."] },
+    { "id": 8, "kind": "EXPENSE", "name": "Fuel", "color": "--c7", "sort_order": 7, "keywords": ["..."] },
+    { "id": 9, "kind": "EXPENSE", "name": "Medical", "color": "--c5", "sort_order": 8, "keywords": ["..."] },
+    { "id": 10, "kind": "EXPENSE", "name": "Education", "color": "--c2", "sort_order": 9, "keywords": ["..."] },
+    { "id": 11, "kind": "EXPENSE", "name": "Shopping", "color": "--c3", "sort_order": 10, "keywords": ["..."] },
+    { "id": 12, "kind": "EXPENSE", "name": "Clothes", "color": "--c8", "sort_order": 11, "keywords": ["..."] },
+    { "id": 13, "kind": "EXPENSE", "name": "Household items", "color": "--c6", "sort_order": 12, "keywords": ["..."] },
+    { "id": 14, "kind": "EXPENSE", "name": "Personal care", "color": "--c4", "sort_order": 13, "keywords": ["..."] },
+    { "id": 15, "kind": "EXPENSE", "name": "Gift & donation", "color": "--c7", "sort_order": 14, "keywords": ["..."] },
+    { "id": 16, "kind": "EXPENSE", "name": "EMI & loan payments", "color": "--c5", "sort_order": 15, "keywords": ["..."] },
+    { "id": 17, "kind": "EXPENSE", "name": "Insurance", "color": "--c1", "sort_order": 16, "keywords": ["..."] },
+    { "id": 18, "kind": "EXPENSE", "name": "Taxes", "color": "--c2", "sort_order": 17, "keywords": ["..."] },
+    { "id": 19, "kind": "EXPENSE", "name": "Entertainment", "color": "--c3", "sort_order": 18, "keywords": ["..."] },
+    { "id": 20, "kind": "EXPENSE", "name": "Repairs & maintenance", "color": "--c8", "sort_order": 19, "keywords": ["..."] },
+    { "id": 21, "kind": "EXPENSE", "name": "Bank charges", "color": "--c6", "sort_order": 20, "keywords": ["..."] },
+    { "id": 22, "kind": "EXPENSE", "name": "Other expenses", "color": "--ink-2", "sort_order": 21, "keywords": ["..."] },
+    { "id": 23, "kind": "INCOME", "name": "Salary", "color": "--c1", "sort_order": 22, "keywords": ["..."] },
+    { "id": 24, "kind": "INCOME", "name": "Pension", "color": "--c3", "sort_order": 23, "keywords": ["..."] },
+    { "id": 25, "kind": "INCOME", "name": "Interest", "color": "--c2", "sort_order": 24, "keywords": ["..."] },
+    { "id": 26, "kind": "INCOME", "name": "Government benefit", "color": "--c5", "sort_order": 25, "keywords": ["..."] },
+    { "id": 27, "kind": "INCOME", "name": "Gift received", "color": "--c4", "sort_order": 26, "keywords": ["..."] },
+    { "id": 28, "kind": "INCOME", "name": "Refund & cashback", "color": "--c6", "sort_order": 27, "keywords": ["..."] },
+    { "id": 29, "kind": "INCOME", "name": "Sold items", "color": "--c7", "sort_order": 28, "keywords": ["..."] },
+    { "id": 30, "kind": "INCOME", "name": "Other income", "color": "--c8", "sort_order": 29, "keywords": ["..."] }
   ]
 }
 ```
 
 Notes
 - `color` is the CSS variable name from the prototype (`--c2`), use it as `var(--c2)`.
-- Categories are already sorted. Filter by `kind` for the Add-entry dropdown (expense categories for an expense, income for income).
+- 30 categories are seeded: ids 1–22 are `EXPENSE`, 23–30 are `INCOME`, in this order. They are already sorted. Filter by `kind` for the Add-entry dropdown (expense categories for an expense, income for income).
 - Ids are integers assigned by the database. **Do not hard-code them.** The prototype used slugs like `cash` and `food`; the API uses `1`, `2`, `3`.
 
 ---
@@ -134,8 +152,7 @@ The account object (same in every accounts response):
 | Field | Type | Notes |
 | --- | --- | --- |
 | `id` | int | |
-| `name_en` | string | unique in the book, ignoring case |
-| `name_ta` | string or null | |
+| `name` | string | unique in the book, ignoring case; any language, stored as sent |
 | `type` | enum | `CASH`, `BANK`, `DEBIT_CARD`, `UPI`, `CREDIT_CARD`, `LOAN`, `INVESTMENT`, `OTHER` |
 | `opening` | number | rupees; negative for card/loan |
 | `balance` | number | rupees today = opening + income − expense |
@@ -151,9 +168,9 @@ No parameters. Returns the same array as `meta.accounts`, with current balances.
 
 ```json
 [
-  { "id": 1, "name_en": "Cash", "type": "CASH", "opening": 6200, "balance": 4275, "is_owed": false, "is_default": true, "...": "..." },
-  { "id": 2, "name_en": "Canara Bank", "type": "BANK", "opening": 22000, "balance": 40940, "is_owed": false, "is_default": false, "...": "..." },
-  { "id": 3, "name_en": "HDFC Card", "type": "CREDIT_CARD", "opening": -6400, "balance": -8000, "is_owed": true, "is_default": false, "...": "..." }
+  { "id": 1, "name": "Cash", "type": "CASH", "opening": 6200, "balance": 4275, "is_owed": false, "is_default": true, "...": "..." },
+  { "id": 2, "name": "Canara Bank", "type": "BANK", "opening": 22000, "balance": 40940, "is_owed": false, "is_default": false, "...": "..." },
+  { "id": 3, "name": "HDFC Card", "type": "CREDIT_CARD", "opening": -6400, "balance": -8000, "is_owed": true, "is_default": false, "...": "..." }
 ]
 ```
 
@@ -163,25 +180,35 @@ Request body (the same body is used for PUT):
 
 | Field | Required | Notes |
 | --- | --- | --- |
-| `name_en` | yes | 1–60 chars, trimmed |
-| `type` | yes | one of the enum values above |
-| `name_ta` | no | |
+| `name` | yes | 1–60 chars, trimmed |
+| `type` | no, default `CASH` | one of the enum values above. Leave it out for a cash account; on PUT, leaving it out keeps the current type. |
 | `opening` | no, default 0 | **Always send a positive number.** For `CREDIT_CARD`/`LOAN` it means "amount owed" and the server stores it negative. |
 | `is_default` | no, default false | `true` makes this the default and clears the old one |
 | `bill_day`, `due_day`, `autopay` | no | kept only when `type` is `CREDIT_CARD`; ignored otherwise |
 | `keywords` | no | leave it out; the server derives them from the name |
 
+Example: a second cash account (only the name is needed)
+
+```json
+POST /api/accounts
+{ "name": "Kitchen box" }
+
+→ 201
+{ "id": 4, "name": "Kitchen box", "type": "CASH", "opening": 0, "balance": 0,
+  "is_owed": false, "is_default": false, "bill_day": null, "due_day": null, "autopay": false, "keywords": ["kitchen", "box"] }
+```
+
 Example: a bank account
 
 ```json
 POST /api/accounts
-{ "name_en": "SBI Savings", "type": "BANK", "opening": 15000 }
+{ "name": "SBI Savings", "type": "BANK", "opening": 15000 }
 ```
 
 ```json
 201 Created
 {
-  "id": 4, "name_en": "SBI Savings", "name_ta": null, "type": "BANK",
+  "id": 4, "name": "SBI Savings", "type": "BANK",
   "opening": 15000, "balance": 15000, "is_owed": false, "is_default": false,
   "bill_day": null, "due_day": null, "autopay": false, "keywords": ["sbi", "savings"]
 }
@@ -191,20 +218,20 @@ Example: a credit card, user typed "3000 owed"
 
 ```json
 POST /api/accounts
-{ "name_en": "ICICI Card", "type": "CREDIT_CARD", "opening": 3000, "bill_day": 10, "due_day": 28, "autopay": true }
+{ "name": "ICICI Card", "type": "CREDIT_CARD", "opening": 3000, "bill_day": 10, "due_day": 28, "autopay": true }
 ```
 
 ```json
 201 Created
-{ "id": 5, "name_en": "ICICI Card", "type": "CREDIT_CARD", "opening": -3000, "balance": -3000, "is_owed": true,
-  "is_default": false, "bill_day": 10, "due_day": 28, "autopay": true, "keywords": ["icici", "card"], "name_ta": null }
+{ "id": 5, "name": "ICICI Card", "type": "CREDIT_CARD", "opening": -3000, "balance": -3000, "is_owed": true,
+  "is_default": false, "bill_day": 10, "due_day": 28, "autopay": true, "keywords": ["icici", "card"] }
 ```
 
 Errors
 
 | Status | `code` | When | Extra |
 | --- | --- | --- | --- |
-| 409 | `duplicate_name` | name already used (case-insensitive) | `field: "name_en"` |
+| 409 | `duplicate_name` | name already used (case-insensitive) | `field: "name"` |
 | 422 | `validation_error` | empty name, unknown type, negative opening, day outside 1–31 | `field` |
 
 ### `PUT /api/accounts/{id}` — edit account
@@ -213,12 +240,12 @@ Same body as POST. Send the **full** object, not just the changed field. For a c
 
 ```json
 PUT /api/accounts/2
-{ "name_en": "Canara Savings", "name_ta": "கனரா", "type": "BANK", "opening": 22000, "is_default": false }
+{ "name": "Canara Savings", "type": "BANK", "opening": 22000, "is_default": false }
 ```
 
 ```json
 200 OK
-{ "id": 2, "name_en": "Canara Savings", "name_ta": "கனரா", "type": "BANK",
+{ "id": 2, "name": "Canara Savings", "type": "BANK",
   "opening": 22000, "balance": 40940, "is_owed": false, "is_default": false,
   "bill_day": null, "due_day": null, "autopay": false, "keywords": ["canara", "savings", "கனரா"] }
 ```
@@ -230,7 +257,7 @@ Errors
 | Status | `code` | When | Extra |
 | --- | --- | --- | --- |
 | 404 | `not_found` | no such id | |
-| 409 | `duplicate_name` | renamed to another account's name | `field: "name_en"` |
+| 409 | `duplicate_name` | renamed to another account's name | `field: "name"` |
 | 409 | `default_required` | tried to set `is_default: false` on the current default. To move the default, set `is_default: true` on another account instead. | `field: "is_default"` |
 | 422 | `validation_error` | bad input | `field` |
 
@@ -363,7 +390,7 @@ Errors
 
 ```json
 422
-{ "detail": "'Food' is an expense category and cannot be used for an income entry.", "code": "category_kind_mismatch", "field": "category_id" }
+{ "detail": "'Food & dining' is an expense category and cannot be used for an income entry.", "code": "category_kind_mismatch", "field": "category_id" }
 ```
 
 ### `PUT /api/transactions/{id}` — edit entry
@@ -632,13 +659,13 @@ Returns the updated row. 404 `not_found`; 422 for any other outcome value.
 
 ## Admin
 
-### `POST /api/admin/reset` — Settings › Reset sample data
+### `POST /api/admin/reset` — Settings › Load sample data
 
-No body. Deletes every entry, account, category and log row, then reloads the sample book dated from today.
+No body. Deletes every entry, account, category and log row, then loads the sample book dated from today. **This is the only way sample entries get into the book**: a fresh server has just the Cash account and the 30 categories, so call this once before a demo or before running the rest of this collection.
 
 ```json
 200 OK
-{ "status": "reset", "accounts": 3, "categories": 12, "transactions": 34, "ai_requests": 0 }
+{ "status": "reset", "accounts": 3, "categories": 30, "transactions": 34, "ai_requests": 0 }
 ```
 
 Re-fetch `/api/meta` afterwards: ids are reassigned. Returns 403 `reset_disabled` on a production server that has not set `ALLOW_RESET=true`.
