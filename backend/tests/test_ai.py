@@ -5,8 +5,8 @@ TODAY = date.today()
 
 def _ids(client):
     meta = client.get("/api/meta").json()
-    acc = {a["name_en"]: a["id"] for a in meta["accounts"]}
-    cat = {c["name_en"]: c["id"] for c in meta["categories"]}
+    acc = {a["name"]: a["id"] for a in meta["accounts"]}
+    cat = {c["name"]: c["id"] for c in meta["categories"]}
     return acc, cat
 
 
@@ -29,9 +29,9 @@ def test_complete_sentence_gives_confirm_card(client):
     acc, cat = _ids(client)
     out = _ai(client, "Lunch 200 rupees, paid in cash")
     assert out["action"] == "confirm" and out["engine"] == "parser"
-    assert out["card"] == {"type": "EXPENSE", "amount": 200, "account_id": acc["Cash"], "category_id": cat["Food"],
+    assert out["card"] == {"type": "EXPENSE", "amount": 200, "account_id": acc["Cash"], "category_id": cat["Food & dining"],
                            "date": TODAY.isoformat(), "note": "Lunch"}
-    assert "two hundred rupees" in out["speak_text"] and "Food" in out["speak_text"] and "Cash" in out["speak_text"]
+    assert "two hundred rupees" in out["speak_text"] and "Food & dining" in out["speak_text"] and "Cash" in out["speak_text"]
     assert out["unusual"] is False and out["usual_amount"] == 180  # median of seeded Food entries
     log = _log(client, out["request_id"])
     assert log["mode"] == "SPEECH" and log["lang"] == "en" and log["action"] == "create"
@@ -55,10 +55,12 @@ def test_yesterday_and_number_words(client):
     assert "yesterday" in out["speak_text"]
 
 
-def test_tamil_reply_uses_tamil_names_and_numerals(client):
+def test_tamil_reply_uses_tamil_template_and_stored_names(client):
     out = _ai(client, "காய்கறி 150 ரூபாய், கையில கொடுத்தேன்", lang="ta")
     assert out["action"] == "confirm"
-    assert "150 ரூபாய்" in out["speak_text"] and "காய்கறி" in out["speak_text"] and "ரொக்கம்" in out["speak_text"]
+    # Tamil template and numerals; account/category names are spoken as stored (one `name`, any language).
+    assert "150 ரூபாய்" in out["speak_text"] and "சேமிக்கவா" in out["speak_text"]
+    assert "Vegetables & fruits" in out["speak_text"] and "Cash" in out["speak_text"]
     assert _log(client, out["request_id"])["lang"] == "ta"
 
 
@@ -75,7 +77,7 @@ def test_missing_account_then_followup_completes_card(client):
 
     second = _ai(client, "cash", request_id=first["request_id"], pending=first["card"])
     assert second["action"] == "confirm" and second["request_id"] == first["request_id"]
-    assert second["card"]["account_id"] == acc["Cash"] and second["card"]["category_id"] == cat["Food"]
+    assert second["card"]["account_id"] == acc["Cash"] and second["card"]["category_id"] == cat["Food & dining"]
     log = _log(client, first["request_id"])
     assert log["followups"] == 1 and log["edited"] is False
 
@@ -85,7 +87,7 @@ def test_missing_category_offers_only_matching_kind(client):
     out = _ai(client, "Paid 500 from bank")
     assert out["action"] == "ask" and out["missing"] == "category"
     offered = {o["id"] for o in out["options"]}
-    assert cat["Food"] in offered and cat["Pension"] not in offered
+    assert cat["Food & dining"] in offered and cat["Pension"] not in offered
 
 
 def test_missing_amount_is_asked_first(client):
@@ -149,10 +151,10 @@ def test_question_in_tamil(client):
 def test_question_last_week_by_category(client):
     _, cat = _ids(client)
     out = _ai(client, "How much did I spend on milk last week?")
-    tx = client.get("/api/transactions", params={"period": "prevWeek", "category_id": cat["Milk"]}).json()
-    assert out["answer"]["period"] == "prevWeek" and out["answer"]["category_id"] == cat["Milk"]
+    tx = client.get("/api/transactions", params={"period": "prevWeek", "category_id": cat["Milk & dairy"]}).json()
+    assert out["answer"]["period"] == "prevWeek" and out["answer"]["category_id"] == cat["Milk & dairy"]
     assert out["answer"]["amount"] == tx["totals"]["expense"]
-    assert "on Milk last week" in out["speak_text"]
+    assert "on Milk & dairy last week" in out["speak_text"]
 
 
 # --- not understood, validation, log ----------------------------------------

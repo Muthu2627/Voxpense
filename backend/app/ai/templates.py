@@ -108,8 +108,9 @@ def t(key: str, lang: str, **params) -> str:
 
 
 def name_of(item, lang: str) -> str:
-    """Account/category label in the app language, falling back to English."""
-    return (getattr(item, "name_ta", None) if lang == "ta" else None) or item.name_en
+    """Account/category label. Names are stored as the user typed them, in any
+    language, so the same name is spoken whatever `lang` is."""
+    return item.name
 
 
 def join_options(labels: list[str], lang: str) -> str:

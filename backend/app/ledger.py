@@ -36,8 +36,7 @@ def account_out(account: Account, balance_paise: int) -> AccountOut:
     """Build the API shape for one account, converting paise to rupees."""
     return AccountOut(
         id=account.id,
-        name_en=account.name_en,
-        name_ta=account.name_ta,
+        name=account.name,
         type=account.type,
         opening=rupees(account.opening_paise),
         balance=rupees(balance_paise),

@@ -54,8 +54,8 @@ def _context(db: Session, body: AiIn, today: date) -> Context:
     return Context(
         today=today,
         lang=body.lang,
-        accounts=[AccountRef(a.id, a.name_en, a.name_ta, a.type.value, list(a.keywords or []), a.is_default) for a in accounts],
-        categories=[CategoryRef(c.id, c.kind.value, c.name_en, c.name_ta, list(c.keywords or [])) for c in categories],
+        accounts=[AccountRef(a.id, a.name, a.type.value, list(a.keywords or []), a.is_default) for a in accounts],
+        categories=[CategoryRef(c.id, c.kind.value, c.name, list(c.keywords or [])) for c in categories],
         default_account_id=default_id,
         pending=body.pending.model_dump(mode="json") if body.pending else None,
         history=body.history,

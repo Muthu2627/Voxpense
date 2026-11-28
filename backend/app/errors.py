@@ -1,7 +1,7 @@
 """One error shape for the whole API.
 
 Every error response looks like:
-    {"detail": "An account named 'Cash' already exists.", "code": "duplicate_name", "field": "name_en"}
+    {"detail": "An account named 'Cash' already exists.", "code": "duplicate_name", "field": "name"}
 
 `detail` is a sentence the UI may show. `code` is stable text the frontend can
 switch on. `field` names the input that caused it, when there is one, so the

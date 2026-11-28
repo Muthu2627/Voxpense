@@ -16,9 +16,9 @@ docker compose up --build
 
 Open http://localhost:3000. The API reference with a "Try it out" button is at http://localhost:3000/api/docs.
 
-The app starts **without any keys or a `.env` file**. On first start it creates a SQLite database with a sample book: three accounts (Cash, Canara Bank, HDFC Card), twelve bilingual categories and two weeks of entries dated from today. Without a Gemini key the voice assistant uses a built-in rule-based parser that handles short sentences such as "Lunch 200 cash" or "இந்த மாதம் எவ்வளவு செலவு?".
+The app starts **without any keys or a `.env` file**. On first start it creates a SQLite database with a default **Cash** account and 30 categories, ready for the first entry. To see the app with data, load the sample book (three accounts, two weeks of entries dated from today) with Settings › **Load sample data** or `curl -X POST http://localhost:3000/api/admin/reset`. Without a Gemini key the voice assistant uses a built-in rule-based parser that handles short sentences such as "Lunch 200 cash" or "இந்த மாதம் எவ்வளவு செலவு?".
 
-Data is kept in a Docker volume between restarts. `docker compose down -v` wipes it; the next start re-seeds.
+Data is kept in a Docker volume between restarts. `docker compose down -v` wipes it; the next start is a fresh book again (Cash + categories, no entries).
 
 ### With a Gemini key (long and mixed-language sentences)
 
@@ -65,7 +65,7 @@ backend/
   app/db.py             SQLAlchemy engine and per-request session
   app/models.py         tables: accounts, categories, transactions, ai_requests
   app/schemas.py        request/response shapes; rupees <-> paise conversion
-  app/seed.py           the sample book, dated relative to today
+  app/seed.py           startup baseline (Cash + categories) and the sample book loaded by /api/admin/reset
   app/ledger.py         all the maths: periods, totals, balances, spend by group, medians
   app/routers/          one file per API group: meta, accounts, transactions, summary, ai, ai_requests, admin
   app/ai/engine.py      the Understander interface between the API and the AI layer
@@ -100,7 +100,7 @@ Run this on a machine that is **not** the one you develop on, with no `.env`:
 2. http://localhost:3000 shows the app, not a server page.
 3. http://localhost:3000/api/health returns `{"status": "ok", "db": "ok", "ai_engine": "parser", ...}`.
 4. In the voice panel, "Lunch 200 cash" produces a confirm card; "yes" saves it; Home updates.
-5. `docker compose down -v && docker compose up` starts clean and re-seeds.
+5. `docker compose down -v && docker compose up` starts clean: Cash + categories only. `POST /api/admin/reset` loads the sample book for the demo.
 
 ## Team
 

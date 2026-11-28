@@ -53,6 +53,10 @@
     {
       "key": "accountId",
       "value": ""
+    },
+    {
+      "key": "cashBoxId",
+      "value": ""
     }
   ],
   "item": [
@@ -91,6 +95,37 @@
           ]
         },
         {
+          "name": "Load sample data (reset)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/reset",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "reset"
+              ]
+            },
+            "description": "A fresh server has only the Cash account and the categories. This loads the sample book the other folders expect. Run it before Meta."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 and 3 accounts loaded', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().accounts).to.eql(3); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Meta → saves ids",
           "request": {
             "method": "GET",
@@ -117,15 +152,15 @@
                   "pm.test('status 200', () => pm.response.to.have.status(200));",
                   "const m = pm.response.json();",
                   "pm.collectionVariables.set('today', m.today);",
-                  "const acc = n => m.accounts.find(a => a.name_en === n).id;",
-                  "const cat = n => m.categories.find(c => c.name_en === n).id;",
+                  "const acc = n => m.accounts.find(a => a.name === n).id;",
+                  "const cat = n => m.categories.find(c => c.name === n).id;",
                   "pm.collectionVariables.set('cashId', acc('Cash'));",
                   "pm.collectionVariables.set('bankId', acc('Canara Bank'));",
                   "pm.collectionVariables.set('cardId', acc('HDFC Card'));",
-                  "pm.collectionVariables.set('foodId', cat('Food'));",
-                  "pm.collectionVariables.set('milkId', cat('Milk'));",
+                  "pm.collectionVariables.set('foodId', cat('Food & dining'));",
+                  "pm.collectionVariables.set('milkId', cat('Milk & dairy'));",
                   "pm.collectionVariables.set('pensionId', cat('Pension'));",
-                  "pm.test('3 accounts, 12 categories', () => { pm.expect(m.accounts.length).to.eql(3); pm.expect(m.categories.length).to.eql(12); });"
+                  "pm.test('3 accounts, 30 categories', () => { pm.expect(m.accounts.length).to.eql(3); pm.expect(m.categories.length).to.eql(30); });"
                 ]
               }
             }
@@ -189,7 +224,7 @@
             "description": "",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name_en\": \"SBI Savings\",\n  \"type\": \"BANK\",\n  \"opening\": 15000\n}",
+              "raw": "{\n  \"name\": \"SBI Savings\",\n  \"type\": \"BANK\",\n  \"opening\": 15000\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -207,6 +242,54 @@
                   "pm.test('status 201', () => pm.response.to.have.status(201));",
                   "pm.collectionVariables.set('accountId', pm.response.json().id);",
                   "pm.test('keywords derived', () => pm.expect(pm.response.json().keywords).to.eql(['sbi','savings']));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create account with no type → CASH by default",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/accounts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "accounts"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Kitchen box\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 created', () => pm.response.to.have.status(201));",
+                  "const b = pm.response.json();",
+                  "pm.test('type defaults to CASH', () => pm.expect(b.type).to.eql('CASH'));",
+                  "pm.test('not owed, balance 0', () => { pm.expect(b.is_owed).to.eql(false); pm.expect(b.balance).to.eql(0); });",
+                  "pm.collectionVariables.set('cashBoxId', b.id);"
                 ]
               }
             }
@@ -235,7 +318,7 @@
             "description": "",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name_en\": \"ICICI Card\",\n  \"type\": \"CREDIT_CARD\",\n  \"opening\": 3000,\n  \"bill_day\": 10,\n  \"due_day\": 28,\n  \"autopay\": true\n}",
+              "raw": "{\n  \"name\": \"ICICI Card\",\n  \"type\": \"CREDIT_CARD\",\n  \"opening\": 3000,\n  \"bill_day\": 10,\n  \"due_day\": 28,\n  \"autopay\": true\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -280,7 +363,7 @@
             "description": "",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name_en\": \"cash\",\n  \"type\": \"CASH\"\n}",
+              "raw": "{\n  \"name\": \"cash\",\n  \"type\": \"CASH\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -326,7 +409,7 @@
             "description": "",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name_en\": \"SBI Savings\",\n  \"name_ta\": \"SBI சேமிப்பு\",\n  \"type\": \"BANK\",\n  \"opening\": 15000,\n  \"is_default\": false\n}",
+              "raw": "{\n  \"name\": \"SBI Savings\",\n  \"type\": \"BANK\",\n  \"opening\": 15000,\n  \"is_default\": false\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -371,7 +454,7 @@
             "description": "",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name_en\": \"Cash\",\n  \"type\": \"CASH\",\n  \"opening\": 6200,\n  \"is_default\": false\n}",
+              "raw": "{\n  \"name\": \"Cash\",\n  \"type\": \"CASH\",\n  \"opening\": 6200,\n  \"is_default\": false\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -450,6 +533,37 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete the cash box account (cleanup)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/accounts/{{cashBoxId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "accounts",
+                "{{cashBoxId}}"
+              ]
+            },
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204 deleted', () => pm.response.to.have.status(204));"
                 ]
               }
             }
@@ -1601,7 +1715,7 @@
       "name": "5 · Admin",
       "item": [
         {
-          "name": "Reset sample data",
+          "name": "Load sample data (reset)",
           "request": {
             "method": "POST",
             "header": [],
@@ -1616,7 +1730,7 @@
                 "reset"
               ]
             },
-            "description": "Wipes everything and reseeds. Run '0 · Setup → Meta' again afterwards: ids change."
+            "description": "Wipes everything and loads the sample book. Run '0 · Setup → Meta' again afterwards: ids change."
           },
           "response": [],
           "event": [

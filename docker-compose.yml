@@ -9,9 +9,6 @@ services:
       # Read from a .env file next to this file when present. Empty otherwise,
       # and the voice assistant then uses the built-in parser instead of Gemini.
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      # Load the sample book (3 accounts, 12 categories, two weeks of entries)
-      # the first time the database is empty.
-      SEED_ON_START: ${SEED_ON_START:-true}
       APP_ENV: ${APP_ENV:-development}
       LOG_AI_TEXT: ${LOG_AI_TEXT:-false}
     volumes:

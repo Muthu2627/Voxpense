@@ -29,7 +29,7 @@ def test_by_category_only_counts_expenses(client):
     income_ids = {c["id"] for c in meta["categories"] if c["kind"] == "INCOME"}
     s = client.get("/api/summary", params={"period": "all"}).json()
     assert not {r["id"] for r in s["by_category"]} & income_ids
-    groceries = next(c["id"] for c in meta["categories"] if c["name_en"] == "Groceries")
+    groceries = next(c["id"] for c in meta["categories"] if c["name"] == "Groceries")
     assert s["by_category"][0]["id"] == groceries  # biggest spend in the seed
     assert s["by_category"][0]["amount"] == sum(r for _, c, r, *_ in EXPENSES if c == "groceries")
 
@@ -69,8 +69,8 @@ def test_empty_period_has_no_rows_and_zero_shares(client):
 
 def test_summary_reflects_a_new_entry(client):
     meta = client.get("/api/meta").json()
-    cash = next(a["id"] for a in meta["accounts"] if a["name_en"] == "Cash")
-    petrol = next(c["id"] for c in meta["categories"] if c["name_en"] == "Petrol")
+    cash = next(a["id"] for a in meta["accounts"] if a["name"] == "Cash")
+    petrol = next(c["id"] for c in meta["categories"] if c["name"] == "Fuel")
     before = client.get("/api/summary", params={"period": "today"}).json()
     client.post("/api/transactions", json={"type": "EXPENSE", "amount": 500, "account_id": cash, "category_id": petrol,
                                            "date": TODAY.isoformat()})
@@ -94,6 +94,6 @@ def test_median_amount_helper():
     from app.models import Category
 
     with database.SessionLocal() as session:
-        ids = {c.name_en: c.id for c in session.query(Category).all()}
-        assert median_amount_paise(session, ids["Milk"]) == 30_00
+        ids = {c.name: c.id for c in session.query(Category).all()}
+        assert median_amount_paise(session, ids["Milk & dairy"]) == 30_00
         assert median_amount_paise(session, ids["Salary"]) == DEFAULT_USUAL_PAISE  # no entries
