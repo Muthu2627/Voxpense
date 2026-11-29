@@ -1,12 +1,20 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import UsageLog from "../components/UsageLog.jsx";
 import { LANGUAGES } from "../i18n/index.js";
+import { getAutoListen, setAutoListen } from "../utils/prefs.js";
 
 // Settings that are planned but not built yet. (Voice settings live in the voice panel itself.)
 const COMING_SOON = ["settings.categories", "settings.profile"];
 
 export default function Settings() {
   const { t, i18n } = useTranslation();
+  const [autoListen, setAuto] = useState(getAutoListen);
+
+  function toggleAutoListen(event) {
+    setAuto(event.target.checked);
+    setAutoListen(event.target.checked);
+  }
 
   return (
     <div className="page">
@@ -29,6 +37,17 @@ export default function Settings() {
           </button>
         </div>
         <p className="muted small">{t("settings.languageHelp")}</p>
+      </section>
+
+      <section className="card" aria-labelledby="voice-title">
+        <h2 id="voice-title">{t("settings.voice")}</h2>
+        <label className="check">
+          <input type="checkbox" checked={autoListen} onChange={toggleAutoListen} aria-describedby="auto-listen-help" />
+          {t("settings.autoListen")}
+        </label>
+        <p id="auto-listen-help" className="muted small">
+          {t("settings.autoListenHelp")}
+        </p>
       </section>
 
       <section className="card" aria-labelledby="usage-title">
