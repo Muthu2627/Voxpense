@@ -93,6 +93,8 @@ class AccountIn(BaseModel):
     due_day: int | None = Field(default=None, ge=1, le=31)
     autopay: bool = False
     keywords: list[str] | None = None  # None -> derived from the name
+    # Voice request that asked for this account (POST only): marked CONFIRMED, like a saved entry.
+    ai_request_id: int | None = None
 
     @field_validator("name")
     @classmethod

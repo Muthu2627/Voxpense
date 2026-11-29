@@ -279,6 +279,16 @@ def _ask_other_account(db: Session, req: AiRequest, card: Card, problem, ctx: Co
                  speak_text=speak, cards=cards or [], item_index=index)
 
 
+def _is_unusual(db: Session, card: Card, usual_paise: int) -> bool:
+    """More than 10x the category's usual amount. An income category with no entries yet has
+    no usual amount: a first salary or pension is large, and that is not a misheard number."""
+    if card.type == EntryKind.INCOME:
+        seen = db.scalar(select(func.count(Transaction.id)).where(Transaction.category_id == card.category_id))
+        if not seen:
+            return False
+    return paise(card.amount) > UNUSUAL_FACTOR * usual_paise
+
+
 def _confirm(db: Session, req: AiRequest, card: Card, ctx: Context, engine: str) -> AiOut:
     lang = ctx.lang
     problem = balance_problem(db, card.account_id, card.type, paise(card.amount))
@@ -287,7 +297,7 @@ def _confirm(db: Session, req: AiRequest, card: Card, ctx: Context, engine: str)
     account = db.get(Account, card.account_id)
     category = db.get(Category, card.category_id)
     usual = median_amount_paise(db, card.category_id)
-    unusual = paise(card.amount) > UNUSUAL_FACTOR * usual
+    unusual = _is_unusual(db, card, usual)
     key = "confirm_income" if card.type == EntryKind.INCOME else "confirm_expense"
     speak = tpl.t(key, lang, amount=tpl.say_amount(card.amount, lang), category=tpl.name_of(category, lang),
                   account=_account_words(db, card, lang), date=tpl.say_date(card.date, ctx.today, lang))
@@ -311,7 +321,7 @@ def _confirm_many(db: Session, req: AiRequest, cards: list[Card], ctx: Context, 
         note = _fallback_notes(db, c, lang)
         if note:
             parts[-1] = f"{parts[-1]} ({note})"
-        if unusual_amount is None and paise(c.amount) > UNUSUAL_FACTOR * median_amount_paise(db, c.category_id):
+        if unusual_amount is None and _is_unusual(db, c, median_amount_paise(db, c.category_id)):
             unusual_amount = c.amount
     speak = tpl.t("confirm_many", lang, count=len(cards), items="; ".join(parts))
     if unusual_amount is not None:

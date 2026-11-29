@@ -181,3 +181,20 @@ def test_voice_asks_for_another_account_when_cash_is_short(client):
     assert fixed["action"] == "confirm" and fixed["card"]["account_id"] == _accounts(client)["Canara Bank"]["id"]
     ta = _ai(client, f"பெட்ரோல் {int(cash['balance']) + 500} கையில", lang="ta")
     assert ta["action"] == "ask" and "மட்டுமே உள்ளது" in ta["speak_text"]
+
+
+# --- review fixes, 30 Nov ----------------------------------------------------------------------
+
+
+def test_account_added_by_voice_closes_its_request(client):
+    out = _ai(client, "add a new bank account called Kotak Savings with 1000")
+    res = client.post("/api/accounts", json={**out["new_account"], "ai_request_id": out["request_id"]})
+    assert res.status_code == 201
+    row = _log(client, out["request_id"])
+    assert row["outcome"] == "CONFIRMED" and row["text"] is None  # went well: the words are dropped
+
+
+def test_first_income_in_a_category_is_not_flagged_unusual(client):
+    out = _ai(client, "got salary 30000 in bank")  # the sample book has no salary entries yet
+    assert out["action"] == "confirm" and out["unusual"] is False
+    assert not out["speak_text"].startswith("That's")

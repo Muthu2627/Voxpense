@@ -357,7 +357,7 @@ export default function VoicePanel({ onClose, onDataChanged }) {
       // Something said while saving is answered now, after "Saved" was read out.
       if (queuedRef.current) flushQueue();
       else if (mounted.current && modeRef.current === "speech" && !micOffRef.current) startListening();
-    } catch {
+    } catch (error) {
       busy.current = false;
       flushQueue();
       if (ids.length) onDataChanged?.(); // some were saved before the failure
@@ -372,8 +372,15 @@ export default function VoicePanel({ onClose, onDataChanged }) {
     busy.current = true;
     setStatus("thinking");
     try {
-      const row = await createAccount({ name: draft.name, type: draft.type, opening: draft.opening ?? 0 });
-      if (requestId) closeAiRequest(requestId, "CONFIRMED").catch(() => {});
+      const row = await createAccount({
+        name: draft.name,
+        type: draft.type,
+        opening: draft.opening ?? 0,
+        ai_request_id: requestId ?? undefined, // the server marks the voice request CONFIRMED
+      });
+      getMeta()
+        .then((data) => mounted.current && setMeta(data))
+        .catch(() => {});
       retireCards(false);
       resetConversation();
       onDataChanged?.();
@@ -434,8 +441,10 @@ export default function VoicePanel({ onClose, onDataChanged }) {
   // Leave the panel. A question or card still open is logged as cancelled, so no
   // request stays "pending" in the usage log. Used by X, Escape and the backdrop.
   function dismiss() {
-    const { requestId, awaitingConfirm, pending, items } = conv.current;
-    if (requestId && (awaitingConfirm || pending || items)) closeAiRequest(requestId, "CANCELLED").catch(() => {});
+    const { requestId, awaitingConfirm, pending, items, newAccount } = conv.current;
+    if (requestId && (awaitingConfirm || pending || items || newAccount)) {
+      closeAiRequest(requestId, "CANCELLED").catch(() => {});
+    }
     onClose();
   }
   const dismissRef = useRef(dismiss);
@@ -459,7 +468,7 @@ export default function VoicePanel({ onClose, onDataChanged }) {
       c.fails = 0;
       add({ from: "bot", kind: "info", text: out.speak_text });
       if (out.intent === "bye") {
-        say(out.speak_text, { listenAfter: false }).then(() => mounted.current && close(true));
+        say(out.speak_text, { listenAfter: false }).then(() => mounted.current && dismiss());
       } else {
         say(out.speak_text);
       }

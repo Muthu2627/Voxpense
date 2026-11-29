@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..errors import ApiError, not_found
 from ..ledger import account_out, accounts_with_balances, balances_paise
-from ..models import OWED_TYPES, Account, Transaction
+from ..models import OWED_TYPES, Account, AiRequest, RequestOutcome, Transaction
 from ..schemas import AccountIn, AccountOut, paise
 
 router = APIRouter(prefix="/api/accounts", tags=["accounts"])
@@ -100,6 +100,11 @@ def create_account(body: AccountIn, db: Session = Depends(get_db)) -> AccountOut
     db.flush()  # get the id before clearing the other defaults
     if account.is_default:
         _clear_other_defaults(db, keep_id=account.id)
+    if body.ai_request_id is not None:  # added by voice: close that request in the usage log
+        req = db.get(AiRequest, body.ai_request_id)
+        if req is not None:
+            req.outcome = RequestOutcome.EDITED if req.edited else RequestOutcome.CONFIRMED
+            req.ended_well()
     db.commit()
     db.refresh(account)
     # A brand-new account has no entries, so its balance equals its opening balance.

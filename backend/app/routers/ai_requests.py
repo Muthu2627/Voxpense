@@ -28,8 +28,6 @@ def patch_request(request_id: int, body: AiRequestPatch, db: Session = Depends(g
     if req is None:
         raise not_found("AI request", request_id)
     req.outcome = RequestOutcome(body.outcome)
-    if req.outcome == RequestOutcome.CONFIRMED:  # e.g. an account added by voice
-        req.ended_well()
     if body.followups is not None:
         req.followups = body.followups
     if body.edited is not None:
