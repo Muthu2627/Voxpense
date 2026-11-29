@@ -3,6 +3,7 @@ import Logo from "../assets/svgs/logo.svg?react";
 import { useTranslation } from "react-i18next";
 import { matchPath, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { ROUTES, SETTINGS, SIDE_NAV, SPEAK, SUB_ROUTES, TAB_BAR } from "../routes.jsx";
+import { getAutoListen } from "../utils/prefs.js";
 import { VoiceContext } from "../voice/VoiceContext.jsx";
 import SampleDataPrompt from "./SampleDataPrompt.jsx";
 import VoicePanel from "./VoicePanel.jsx";
@@ -47,6 +48,18 @@ export default function AppShell() {
   }, [voiceOpen]);
 
   const voice = useMemo(() => ({ openVoice }), [openVoice]);
+
+  // "Start listening when the app opens" (Settings): once per launch, as soon
+  // as the sample-data prompt is out of the way, open Talk to Vox so someone
+  // who can't see the screen can just speak.
+  const openVoiceRef = useRef(openVoice);
+  openVoiceRef.current = openVoice;
+  const autoListenDone = useRef(false);
+  const autoListen = useCallback(() => {
+    if (autoListenDone.current) return;
+    autoListenDone.current = true;
+    if (getAutoListen()) openVoiceRef.current();
+  }, []);
 
   return (
     <VoiceContext.Provider value={voice}>
@@ -123,7 +136,7 @@ export default function AppShell() {
           )}
         </nav>
 
-        <SampleDataPrompt onLoaded={() => setDataVersion((v) => v + 1)} />
+        <SampleDataPrompt onLoaded={() => setDataVersion((v) => v + 1)} onSettled={autoListen} />
 
         {voiceOpen && (
           <VoicePanel

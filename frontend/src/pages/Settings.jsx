@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { getMeta } from "../api/index.js";
 import UsageLog from "../components/UsageLog.jsx";
 import { LANGUAGES } from "../i18n/index.js";
+import { getAutoListen, setAutoListen } from "../utils/prefs.js";
 import {
   needsRecording,
   setServerStt,
@@ -17,8 +18,10 @@ const COMING_SOON = ["settings.categories", "settings.profile"];
 
 export default function Settings() {
   const { t, i18n } = useTranslation();
+  const [autoListen, setAuto] = useState(getAutoListen);
   const [stt, setStt] = useState(sttPreference);
   const [serverOk, setServerOk] = useState(false);
+  const [lastInfo, setLastInfo] = useState(null);
 
   useEffect(() => {
     getMeta()
@@ -29,7 +32,10 @@ export default function Settings() {
       .catch(() => {});
   }, []);
 
-  const [lastInfo, setLastInfo] = useState(null);
+  function toggleAutoListen(event) {
+    setAuto(event.target.checked);
+    setAutoListen(event.target.checked);
+  }
 
   // Play back exactly what Vox recorded last, to tell a microphone problem from a recognition one.
   function playLast() {
@@ -58,6 +64,9 @@ export default function Settings() {
     setStt(value);
   }
 
+  const lang = i18n.language === "ta" ? "ta" : "en";
+  const fellBack = whisperFallbackReason(lang) || whisperFallbackReason("en");
+
   return (
     <div className="page">
       <section className="card" aria-labelledby="lang-title">
@@ -81,8 +90,19 @@ export default function Settings() {
         <p className="muted small">{t("settings.languageHelp")}</p>
       </section>
 
-      {/* Only in browsers whose own speech recognition is skipped or broken (Firefox, Brave). */}
-      {needsRecording(i18n.language === "ta" ? "ta" : "en") && (
+      <section className="card" aria-labelledby="voice-title">
+        <h2 id="voice-title">{t("settings.voice")}</h2>
+        <label className="check">
+          <input type="checkbox" checked={autoListen} onChange={toggleAutoListen} aria-describedby="auto-listen-help" />
+          {t("settings.autoListen")}
+        </label>
+        <p id="auto-listen-help" className="muted small">
+          {t("settings.autoListenHelp")}
+        </p>
+      </section>
+
+      {/* Only in browsers whose own speech recognition is skipped or broken (Firefox + Tamil, Brave). */}
+      {needsRecording(lang) && (
         <section className="card" aria-labelledby="stt-title">
           <h2 id="stt-title">{t("settings.listening")}</h2>
           <p className="muted small">{t("settings.listeningHelp")}</p>
@@ -100,12 +120,8 @@ export default function Settings() {
           <p className="muted small">
             {t(stt === "server" ? "settings.sttServerHelp" : stt === "local" ? "settings.sttLocalHelp" : "settings.sttAutoHelp")}
           </p>
-          {stt === "local" && (whisperFallbackReason(i18n.language === "ta" ? "ta" : "en") || whisperFallbackReason("en")) && (
-            <p className="small vcard-warn">
-              {t("settings.whisperFellBack", {
-                reason: whisperFallbackReason(i18n.language === "ta" ? "ta" : "en") || whisperFallbackReason("en"),
-              })}
-            </p>
+          {stt === "local" && fellBack && (
+            <p className="small vcard-warn">{t("settings.whisperFellBack", { reason: fellBack })}</p>
           )}
           <p>
             <button type="button" className="chip" onClick={playLast}>
