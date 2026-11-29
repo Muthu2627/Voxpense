@@ -379,8 +379,10 @@ class AiRequestOut(ApiModel):
 
 
 class AiRequestPatch(BaseModel):
-    """What the frontend reports when a request ends without a save."""
+    """What the frontend reports when a request ends without a save, or when a
+    voice edit or delete is taken back (UNDONE; a new entry undone is reported by
+    DELETE /api/transactions/{id}?reason=undo instead)."""
 
-    outcome: Literal["CANCELLED", "FAILED", "CONFIRMED", "UNDONE"]
+    outcome: Literal["CANCELLED", "FAILED", "UNDONE"]
     followups: int | None = Field(default=None, ge=0)
     edited: bool | None = None

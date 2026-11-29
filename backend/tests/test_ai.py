@@ -254,3 +254,10 @@ def test_tapped_option_with_an_unknown_id_asks_again(client):
     first = _ai(client, "Paid 500 from bank")
     out = _ai(client, "?", request_id=first["request_id"], pending=first["card"], pick={"field": "category", "id": 999})
     assert out["action"] == "ask" and out["missing"] == "category"
+
+
+def test_usage_log_accepts_undone_for_a_voice_edit_taken_back(client):
+    out = _ai(client, "Lunch 200 cash")
+    res = client.patch(f"/api/ai-requests/{out['request_id']}", json={"outcome": "UNDONE"})
+    assert res.status_code == 200 and res.json()["outcome"] == "UNDONE"
+    assert client.patch(f"/api/ai-requests/{out['request_id']}", json={"outcome": "CONFIRMED"}).status_code == 422

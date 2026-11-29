@@ -52,3 +52,22 @@ def test_old_database_gets_the_key_column_and_values(tmp_path, monkeypatch):
         ensure_baseline(session)
         keys = {c.name: c.key for c in session.query(Category).all()}
     assert keys == {"Food & dining": "food_dining", "Kids tuition": None}
+
+
+def test_indexes_are_created_on_an_upgraded_database(monkeypatch):
+    """A database that already had its tables (so create_all skips them) still gets
+    the indexes declared in models.py, e.g. the unique index on categories.key."""
+    from sqlalchemy import inspect
+
+    from app.db import Base, make_engine
+
+    engine = make_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with engine.begin() as conn:
+        conn.execute(text("DROP INDEX ux_categories_key"))
+    assert "ux_categories_key" not in {i["name"] for i in inspect(engine).get_indexes("categories")}
+
+    monkeypatch.setattr(database, "engine", engine)
+    database.create_tables()
+    names = {i["name"]: i for i in inspect(engine).get_indexes("categories")}
+    assert "ux_categories_key" in names and names["ux_categories_key"]["unique"]

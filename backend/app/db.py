@@ -70,6 +70,7 @@ def create_tables() -> None:
 
     _add_missing_columns()
     Base.metadata.create_all(bind=engine)
+    _add_missing_indexes()
 
 
 # Columns added after the first release. create_all() makes missing tables but never
@@ -80,6 +81,16 @@ _LATER_COLUMNS = [
     ("ai_requests", "reply", "TEXT"),
     ("ai_requests", "misses", "INTEGER NOT NULL DEFAULT 0"),
 ]
+
+
+def _add_missing_indexes() -> None:
+    """create_all() skips tables that already exist, indexes included. A database
+    upgraded by _add_missing_columns() gets the indexes declared in models.py here
+    (e.g. the unique index on categories.key)."""
+    with engine.begin() as conn:
+        for table in Base.metadata.sorted_tables:
+            for index in table.indexes:
+                index.create(bind=conn, checkfirst=True)
 
 
 def _add_missing_columns() -> None:

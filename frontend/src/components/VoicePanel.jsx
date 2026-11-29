@@ -148,6 +148,7 @@ export default function VoicePanel({ onClose, onDataChanged }) {
   const lastHeardRef = useRef(Date.now()); // the last time anything was said, typed or replied
   const micOffRef = useRef(false); // the user tapped the mic off: don't reopen it by itself
   const busy = useRef(false);
+  const queuedRef = useRef(null); // { raw, how } said or typed while a request was in flight
   const stopListenRef = useRef(null);
   const autoSendRef = useRef(null);
   const heardRef = useRef(false); // the user said or typed something since opening
@@ -344,7 +345,7 @@ export default function VoicePanel({ onClose, onDataChanged }) {
       if (op !== "create") focusRef.current = null; // that entry was changed or deleted
       onDataChanged?.();
       // The undo time starts once "Saved… say undo" has been read out.
-      const done = { op, ids, original, source, until: Date.now() + 20 * UNDO_MS };
+      const done = { op, ids, original, source, requestId, until: Date.now() + 20 * UNDO_MS };
       undoRef.current = done;
       setNow(Date.now());
       const savedText = t(op === "edit" ? "voice.savedEdit" : op === "delete" ? "voice.savedDelete" : "voice.saved");
@@ -353,9 +354,12 @@ export default function VoicePanel({ onClose, onDataChanged }) {
       await say(savedText, { listenAfter: false });
       if (undoRef.current === done) undoRef.current = { ...done, until: Date.now() + UNDO_MS };
       setNow(Date.now());
-      if (mounted.current && modeRef.current === "speech" && !micOffRef.current) startListening();
-    } catch (error) {
+      // Something said while saving is answered now, after "Saved" was read out.
+      if (queuedRef.current) flushQueue();
+      else if (mounted.current && modeRef.current === "speech" && !micOffRef.current) startListening();
+    } catch {
       busy.current = false;
+      flushQueue();
       if (ids.length) onDataChanged?.(); // some were saved before the failure
       const text = errorMessage(error, "voice.saveFailed");
       add({ from: "bot", kind: "error", text });
@@ -414,6 +418,8 @@ export default function VoicePanel({ onClose, onDataChanged }) {
       } else if (last.op === "edit") await updateTransaction(last.ids[0], bodyOf(last.original, last.source));
       else if (last.op === "delete") await createTransaction(bodyOf(last.original, last.source));
       else for (const id of last.ids) await undoTransaction(id);
+      // A new entry undone is logged by the server (?reason=undo); an undone edit or delete is reported here.
+      if (last.op !== "create" && last.requestId) closeAiRequest(last.requestId, "UNDONE").catch(() => {});
       onDataChanged?.();
       const undoneText = t(
         last.op === "add_account" ? "voice.undoneAccount" : last.op === "edit" ? "voice.undoneEdit" : last.op === "delete" ? "voice.undoneDelete" : "voice.undone"
@@ -425,11 +431,20 @@ export default function VoicePanel({ onClose, onDataChanged }) {
     }
   }
 
-  async function close(alreadySaidBye = false) {
-    const { requestId, awaitingConfirm, pending, items, newAccount } = conv.current;
-    if (requestId && (awaitingConfirm || pending || items || newAccount)) closeAiRequest(requestId, "CANCELLED").catch(() => {});
-    if (!alreadySaidBye) await say(t("voice.closing"), { listenAfter: false });
+  // Leave the panel. A question or card still open is logged as cancelled, so no
+  // request stays "pending" in the usage log. Used by X, Escape and the backdrop.
+  function dismiss() {
+    const { requestId, awaitingConfirm, pending, items } = conv.current;
+    if (requestId && (awaitingConfirm || pending || items)) closeAiRequest(requestId, "CANCELLED").catch(() => {});
     onClose();
+  }
+  const dismissRef = useRef(dismiss);
+  dismissRef.current = dismiss;
+
+  // Said "close": the same, after saying goodbye.
+  async function close() {
+    await say(t("voice.closing"), { listenAfter: false });
+    dismiss();
   }
 
   function handleReply(out) {
@@ -551,9 +566,21 @@ export default function VoicePanel({ onClose, onDataChanged }) {
     }
   }
 
+  // Something said while the app was busy is sent as soon as it is free, not dropped.
+  function flushQueue() {
+    const q = queuedRef.current;
+    if (!q || busy.current || !mounted.current) return;
+    queuedRef.current = null;
+    send(q.raw, q.how);
+  }
+
   async function send(raw, how, pick) {
     const text = (raw ?? "").trim();
-    if (!text || busy.current) return;
+    if (!text) return;
+    if (busy.current) {
+      if (!pick) queuedRef.current = { raw: text, how };
+      return;
+    }
     clearTimeout(autoSendRef.current);
     stopListening();
     heardRef.current = true;
@@ -565,8 +592,9 @@ export default function VoicePanel({ onClose, onDataChanged }) {
     if (!pick) {
       if (said(text, WORDS.close)) return close();
       if (said(text, WORDS.undo) && undoRef.current) return undo();
-      if (conv.current.awaitingConfirm && said(text, WORDS.yes)) return save();
+      // "no" first: "sari illa" (not right) and "ok cancel" start with a yes word
       if (conv.current.awaitingConfirm && said(text, WORDS.no)) return cancel();
+      if (conv.current.awaitingConfirm && said(text, WORDS.yes)) return save();
     }
 
     const c = conv.current;
@@ -592,11 +620,13 @@ export default function VoicePanel({ onClose, onDataChanged }) {
       c.history.push({ role: "user", text });
       busy.current = false;
       if (mounted.current) handleReply(out);
+      flushQueue();
     } catch {
       busy.current = false;
       if (!mounted.current) return;
       add({ from: "bot", kind: "error", text: t("voice.offline") });
       say(t("voice.offline"));
+      flushQueue();
     }
   }
 
@@ -659,7 +689,7 @@ export default function VoicePanel({ onClose, onDataChanged }) {
 
   // Escape closes; the page behind doesn't scroll while the panel is open
   useEffect(() => {
-    const onKey = (event) => event.key === "Escape" && onClose();
+    const onKey = (event) => event.key === "Escape" && dismissRef.current();
     document.addEventListener("keydown", onKey);
     const overflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -738,7 +768,7 @@ export default function VoicePanel({ onClose, onDataChanged }) {
 
   return (
     <div className="vp-root">
-      <div className="vp-backdrop" onClick={onClose} aria-hidden="true" />
+      <div className="vp-backdrop" onClick={dismiss} aria-hidden="true" />
       <section className="vp" role="dialog" aria-modal="true" aria-labelledby="vp-title">
         <header className="vp-head">
           <div className="vp-title-row">
@@ -746,7 +776,7 @@ export default function VoicePanel({ onClose, onDataChanged }) {
               <MicIcon />
             </span>
             <h2 id="vp-title">{t("voice.title")}</h2>
-            <button type="button" className="vp-close" onClick={onClose} aria-label={t("voice.close")}>
+            <button type="button" className="vp-close" onClick={dismiss} aria-label={t("voice.close")}>
               <CloseIcon />
             </button>
           </div>

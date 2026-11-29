@@ -650,6 +650,7 @@ Outcomes are set by the server for ANSWERED, CONFIRMED, EDITED and UNDONE. The f
 
 ```json
 { "outcome": "CANCELLED" }          // user said no
+{ "outcome": "UNDONE" }             // a voice edit or delete was taken back (a new entry undone uses DELETE ?reason=undo)
 { "outcome": "FAILED", "followups": 1 }   // not understood twice, form offered
 ```
 
