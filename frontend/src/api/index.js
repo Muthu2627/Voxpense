@@ -148,6 +148,27 @@ export function askAi(body) {
   return request("POST", "/ai", { body });
 }
 
+/**
+ * POST /api/stt?lang — one recorded sentence (16 kHz WAV bytes) to text, for browsers
+ * without their own recogniser. Returns the words; throws ApiError (code "stt_unavailable"
+ * without a Gemini key, "stt_busy" when the model is busy).
+ */
+export async function speechToText(wavBytes, lang) {
+  let response;
+  try {
+    response = await fetch(`/api/stt?lang=${lang === "ta" ? "ta" : "en"}`, {
+      method: "POST",
+      headers: { "Content-Type": "audio/wav" },
+      body: wavBytes,
+    });
+  } catch {
+    throw new ApiError(0, { detail: "The server could not be reached.", code: "network_error" });
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new ApiError(response.status, data);
+  return data.text ?? "";
+}
+
 /** GET /api/ai-requests?limit — the voice usage log, newest first (Settings). */
 export function getAiRequests(limit = 50) {
   return request("GET", "/ai-requests", { query: { limit } });

@@ -67,6 +67,7 @@ class MetaOut(ApiModel):
     default_account_id: int | None
     ai_engine: str  # "gemini" or "parser"
     gemini_key_set: bool
+    stt_available: bool = False  # POST /api/stt works (for browsers without their own recogniser)
 
 
 # --- account input -----------------------------------------------------------
@@ -211,6 +212,26 @@ class Card(BaseModel):
     category_said: str | None = None  # a category said that doesn't exist for this type ("Other" used)
 
 
+class NewAccount(BaseModel):
+    """An account being added by voice ("add a bank account called SBI with 5000")."""
+
+    name: str | None = Field(default=None, max_length=60)
+    type: AccountType = AccountType.BANK
+    opening: float = Field(default=0, ge=0, le=100_000_000)  # for a card or loan: the amount owed
+
+
+class EntryRow(BaseModel):
+    """One saved entry, read out in an answer ("what was my last entry?")."""
+
+    id: int
+    type: EntryKind
+    amount: float
+    account_id: int
+    category_id: int | None
+    date: _dt.date
+    note: str = ""
+
+
 class Pick(BaseModel):
     field: Literal["account", "category"]
     id: int
@@ -243,6 +264,11 @@ class AiIn(BaseModel):
     op: Literal["create", "edit", "delete"] = "create"
     target_id: int | None = None
     original: Card | None = None
+    # Adding an account by voice: the draft so far, sent back like `pending`.
+    new_account: NewAccount | None = None
+    # The entry the last answer was about ("what was my last entry?"): "delete it" or
+    # "change it to 300" then act on it.
+    focus_id: int | None = None
 
     @field_validator("text")
     @classmethod
@@ -259,7 +285,8 @@ class Option(BaseModel):
 
 
 Metric = Literal["total_expense", "total_income", "balance", "total_balance", "left", "top_category",
-                 "lowest_category", "largest_expense", "smallest_expense", "count"]
+                 "lowest_category", "largest_expense", "smallest_expense", "count", "top_income_category",
+                 "lowest_income_category", "largest_income", "smallest_income", "entries"]
 
 
 class Answer(BaseModel):
@@ -274,6 +301,8 @@ class Answer(BaseModel):
     largest_expense  the single biggest expense; `amount`, `category_id`, `date`, `note`
     smallest_expense the single smallest expense
     count            how many entries in the period (`count`)
+    top_income_category / lowest_income_category  the income category that brought the most / least
+    largest_income / smallest_income              the single biggest / smallest income entry
     """
 
     metric: Metric
@@ -286,25 +315,31 @@ class Answer(BaseModel):
     date: _dt.date | None = None  # largest_expense
     note: str | None = None  # largest_expense
     count: int | None = None  # count
+    entries: list[EntryRow] = Field(default_factory=list)  # entries: the entries found (newest first)
 
 
 class AiOut(BaseModel):
     # control: the user said yes / no / undo / close / "what are the options" in words the
     # app's quick list missed; the AI recognised it. The frontend acts on `intent`.
-    action: Literal["ask", "confirm", "answer", "error", "control"]
+    # chat: small talk ("how are you", "thank you", "what can you do"); `intent` is the topic.
+    # A card in progress is sent back unchanged in `card` / `cards`.
+    action: Literal["ask", "confirm", "answer", "error", "control", "chat"]
     request_id: int
     engine: str  # "parser", "gemini", "gemma"
     speak_text: str  # read aloud by the phone; fixed template, never AI-written
     card: Card | None = None  # ask: card so far; confirm: the complete card
-    missing: Literal["amount", "account", "category"] | None = None  # ask only
+    missing: Literal["amount", "account", "category", "account_name"] | None = None  # ask only
     options: list[Option] = Field(default_factory=list)  # ask account/category: big buttons
     unusual: bool = False  # confirm: amount > 10x the category's usual amount
     usual_amount: int | float | None = None
     answer: Answer | None = None  # answer only
-    error_code: Literal["not_understood", "ai_busy"] | None = None  # error only
+    # error only. balance: a change was refused because it would break the account's balance rule
+    error_code: Literal["not_understood", "ai_busy", "balance"] | None = None
     # control only. open: go to `target` (add | history | home | accounts | settings), with `card`
     # to prefill the form; set_language: switch the app to `target` (en | ta).
-    intent: Literal["confirm", "cancel", "undo", "close", "list_options", "open", "set_language"] | None = None
+    intent: Literal["confirm", "cancel", "undo", "close", "list_options", "open", "set_language",
+                    "greeting", "how_are_you", "thanks", "who_are_you", "help", "bye", "praise", "sorry",
+                    "date"] | None = None
     target: str | None = None
     # Several entries at once: every card (confirm), or the cards so far (ask, with
     # item_index = the card the question is about). Empty for a single entry.
@@ -313,10 +348,12 @@ class AiOut(BaseModel):
     # confirm only: what "yes" does. create = POST the card(s); edit = PUT `card` on
     # `target_id` (keeping `source`); delete = DELETE `target_id`. `original` is the
     # entry as saved, to show what changes and to undo.
-    op: Literal["create", "edit", "delete"] = "create"
+    op: Literal["create", "edit", "delete", "add_account"] = "create"
     target_id: int | None = None
     original: Card | None = None
     source: str | None = None
+    new_account: NewAccount | None = None  # add_account (confirm) or its draft (ask account_name)
+    focus_id: int | None = None  # answer: the one entry it was about, for "delete it" / "change it"
 
 
 # --- usage log ---------------------------------------------------------------
@@ -336,11 +373,14 @@ class AiRequestOut(ApiModel):
     engine: str
     latency_ms: int | None
     transaction_id: int | None
+    text: str | None = None  # the user's words, one line per turn (requests that went wrong)
+    reply: str | None = None  # the assistant's last reply
+    misses: int = 0
 
 
 class AiRequestPatch(BaseModel):
     """What the frontend reports when a request ends without a save."""
 
-    outcome: Literal["CANCELLED", "FAILED"]
+    outcome: Literal["CANCELLED", "FAILED", "CONFIRMED", "UNDONE"]
     followups: int | None = Field(default=None, ge=0)
     edited: bool | None = None

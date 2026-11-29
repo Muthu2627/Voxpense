@@ -9,7 +9,9 @@
 // The server writes amounts in words ("இருநூறு ரூபாய்"), so every voice reads
 // them right; the bundled voice cannot read digits or English letters.
 
-const TAMIL_MODEL = "payam1394/traxlate-mms-tts-tam";
+import { tamilize } from "./tamilize.js";
+
+const TAMIL_MODEL ="payam1394/traxlate-mms-tts-tam";
 const synth = typeof window !== "undefined" ? window.speechSynthesis : null;
 
 let voices = [];
@@ -46,7 +48,9 @@ function deviceVoice(lang) {
 export async function voiceFor(lang) {
   await voicesReady();
   if (deviceVoice(lang)) return "device";
-  return lang === "ta" ? "bundled" : "none";
+  if (lang === "ta") return "bundled";
+  // English with no English voice listed (Brave hides the list): the browser's default voice.
+  return synth ? "device" : "none";
 }
 
 // ---------- bundled Tamil voice ----------
@@ -85,8 +89,9 @@ function loadTamilVoice(onProgress) {
 async function speakBundled(text, onProgress) {
   const mine = generation;
   const tts = await loadTamilVoice(onProgress);
-  // Only Tamil letters can be voiced; drop the rest so it doesn't stumble.
-  const tamilOnly = text.replace(/[^஀-௿\s,.?!]/g, " ").replace(/\s+/g, " ").trim();
+  // Only Tamil letters can be voiced: English words ("SBI Savings", "Cash") are first
+  // written the way they sound in Tamil letters (tamilize.js), then anything else is dropped.
+  const tamilOnly = tamilize(text).replace(/[^஀-௿\s,.?!]/g, " ").replace(/\s+/g, " ").trim();
   if (!tamilOnly) return;
   const out = await tts(tamilOnly);
   if (mine !== generation) return; // stopped while it was being prepared
@@ -106,24 +111,104 @@ async function speakBundled(text, onProgress) {
 }
 
 // ---------- device voice ----------
+//
+// Browser quirks handled here (each one made replies silent somewhere):
+//   - Chrome drops an utterance that is garbage-collected before it ends, and then
+//     never fires `end`: every utterance is kept in `alive` until it finishes.
+//   - Chrome sometimes stays "paused" after the tab was in the background, and an
+//     utterance queued right after cancel() can be lost: resume() first, and wait a
+//     moment after a cancel.
+//   - Chrome's online Google voices stop after about 15 seconds: long replies are read
+//     sentence by sentence.
+//   - If `start` or `end` never arrives (no voice, autoplay blocked, a stuck engine),
+//     a timer gives up, so the mic still opens again.
+//   - Brave and some Linux browsers list no voices at all: English is still spoken
+//     with the browser's default voice instead of falling back to text only.
 
-function speakDevice(text, lang, rate) {
+const alive = new Set();
+let lastCancel = 0;
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Split a reply into pieces of at most ~180 characters, at sentence or comma breaks. */
+export function chunks(text, max = 180) {
+  const sentences = text.match(/[^.?!।;]+[.?!।;]*\s*/g) || [text];
+  const out = [];
+  for (const raw of sentences) {
+    let part = raw.trim();
+    while (part.length > max) {
+      const cut = Math.max(part.lastIndexOf(", ", max), part.lastIndexOf(" ", max));
+      const at = cut > 40 ? cut + 1 : max;
+      out.push(part.slice(0, at).trim());
+      part = part.slice(at).trim();
+    }
+    if (part) out.push(part);
+  }
+  return out;
+}
+
+function speakPiece(text, lang, rate, mine) {
   return new Promise((resolve) => {
+    if (mine !== generation) return resolve("stopped");
     const u = new SpeechSynthesisUtterance(text);
     u.lang = lang === "ta" ? "ta-IN" : "en-IN";
     u.rate = rate;
     const voice = deviceVoice(lang);
-    if (voice) u.voice = voice;
-    u.onend = resolve;
-    u.onerror = resolve;
+    if (voice) {
+      u.voice = voice;
+      u.lang = voice.lang;
+    }
+    alive.add(u);
+    let started = false;
+    let startTimer = null;
+    let endTimer = null;
+    const done = (how) => {
+      clearTimeout(startTimer);
+      clearTimeout(endTimer);
+      alive.delete(u);
+      resolve(how);
+    };
+    u.onstart = () => {
+      started = true;
+      clearTimeout(startTimer);
+    };
+    u.onend = () => done("spoken");
+    u.onerror = (event) => {
+      if (event.error === "interrupted" || event.error === "canceled") done("stopped");
+      else done(started ? "error" : "silent"); // "not-allowed" = no user tap yet (autoplay rule)
+    };
+    // No start within 4 s: the browser won't speak (blocked, or no usable voice).
+    startTimer = setTimeout(() => !started && done("silent"), 4000);
+    // Never wait longer than the text could possibly take.
+    endTimer = setTimeout(() => done("spoken"), 4000 + text.length * 120 / rate);
+    synth.resume();
     synth.speak(u);
   });
+}
+
+async function speakDevice(text, lang, rate, mine) {
+  if (synth.speaking || synth.pending) {
+    synth.cancel();
+    lastCancel = Date.now();
+  }
+  const sinceCancel = Date.now() - lastCancel;
+  if (sinceCancel < 120) await wait(120 - sinceCancel); // speaking right after cancel() is sometimes dropped in Chrome
+  let anySpoken = false;
+  for (const piece of chunks(text)) {
+    const how = await speakPiece(piece, lang, rate, mine);
+    if (how === "spoken") anySpoken = true;
+    if (how === "stopped") return true;
+    if (how === "silent" && !anySpoken) return false;
+  }
+  return true;
 }
 
 /** Stop whatever is being read out. */
 export function stopSpeaking() {
   generation += 1;
-  synth?.cancel();
+  if (synth?.speaking || synth?.pending) {
+    synth.cancel();
+    lastCancel = Date.now();
+  }
   try {
     playing?.stop();
   } catch {
@@ -144,10 +229,11 @@ export async function speak(text, lang, { rate = 0.95, onProgress } = {}) {
   const kind = await voiceFor(lang);
   if (mine !== generation) return "none"; // stopped meanwhile
   if (kind === "device") {
-    await speakDevice(text, lang, rate);
-    return "device";
+    if (await speakDevice(text, lang, rate, mine)) return "device";
+    if (lang !== "ta") return "none"; // the browser would not speak: text only
+    // Tamil voice listed but silent: try the bundled voice below.
   }
-  if (kind === "bundled") {
+  if (kind === "bundled" || (kind === "device" && lang === "ta")) {
     try {
       await speakBundled(text, onProgress);
       return "bundled";

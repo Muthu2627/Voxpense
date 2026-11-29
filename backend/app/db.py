@@ -75,7 +75,11 @@ def create_tables() -> None:
 # Columns added after the first release. create_all() makes missing tables but never
 # changes an existing one, so a database from an older version (a Docker volume, a
 # developer's backend/data/voxpense.db) gets them here. Values are filled by seed.py.
-_LATER_COLUMNS = [("categories", "key", "VARCHAR(40)")]
+_LATER_COLUMNS = [
+    ("categories", "key", "VARCHAR(40)"),
+    ("ai_requests", "reply", "TEXT"),
+    ("ai_requests", "misses", "INTEGER NOT NULL DEFAULT 0"),
+]
 
 
 def _add_missing_columns() -> None:

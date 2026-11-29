@@ -179,6 +179,27 @@ class AiRequest(Base):
     edited: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     engine: Mapped[str] = mapped_column(String(16), nullable=False, default="parser")  # gemini, gemma, parser
     latency_ms: Mapped[int | None] = mapped_column(Integer)
-    # Only filled when LOG_AI_TEXT=true.
+    # What the user said or typed, one line per turn, exactly as it arrived. Kept for
+    # requests that went wrong (not understood, unfinished, cancelled, corrected), so the
+    # phrases can be fixed later; dropped once a request ends well unless LOG_AI_TEXT=true.
     text: Mapped[str | None] = mapped_column(Text)
+    reply: Mapped[str | None] = mapped_column(Text)  # the assistant's last reply
+    misses: Mapped[int] = mapped_column(Integer, nullable=False, default=0)  # turns not understood
+
+    def add_turn(self, said: str) -> None:
+        """Remember one thing the user said or typed (see `text`)."""
+        from .config import settings
+
+        if not (settings.log_missed_text or settings.log_ai_text):
+            return
+        self.text = "\n".join([self.text, said]) if self.text else said
+        self.text = self.text[-2000:]
+
+    def ended_well(self) -> None:
+        """Saved or answered as understood: the words are no longer needed (privacy),
+        unless LOG_AI_TEXT=true or something went wrong on the way."""
+        from .config import settings
+
+        if not settings.log_ai_text and not self.misses and not self.edited:
+            self.text = None
     transaction_id: Mapped[int | None] = mapped_column(Integer)  # set when the card is saved

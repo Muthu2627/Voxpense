@@ -1,8 +1,8 @@
 # Voxpense — Planning Notes (Wispr Flow "Voice-first India" Hackathon)
 
-Team lead: Muthu · Last updated: 28 Nov 2026
+Team lead: Muthu · Last updated: 29 Nov 2026
 
-Voxpense (previously "Pesu Kanakku") is a voice-first household money notebook. This file collects every decision made during planning, the final Round 1 submissions, the Round 2 prototype plan, the clickable UI prototype (section 8, full HTML in Appendix A), and the decisions made after it: repo, Wispr Flow, AI key, theme and final categories (section 9), the five-stage AI voice loop as planned (section 10), and the voice assistant as built on branch `feature/ai-chat-flow` (section 11, read this first for the current state).
+Voxpense (previously "Pesu Kanakku") is a voice-first household money notebook. This file collects every decision made during planning, the final Round 1 submissions, the Round 2 prototype plan, the clickable UI prototype (section 8, full HTML in Appendix A), and the decisions made after it: repo, Wispr Flow, AI key, theme and final categories (section 9), the five-stage AI voice loop as planned (section 10), the voice assistant as built on branch `feature/ai-chat-flow` (section 11), and the understanding architecture, coverage scores and fixes from 29 Nov evening (section 12; read 11 and 12 first for the current state).
 
 ---
 
@@ -1203,6 +1203,122 @@ Open http://localhost:5173. First time only: `python -m venv .venv` and `pip ins
 - **Docker:** `docker compose up --build` not yet run on a machine with Docker; the image now also carries the 21 MB speech engine file for the bundled voice.
 - **Gemini key:** the development key was pasted in a chat; make a new one in AI Studio before the public demo, and keep using sample data (free-tier content may be used by Google).
 - **Next:** review and merge PR #3; Docker test from a fresh clone with no `.env`; live hosting (Render) with the key in its settings; demo video with Wispr Flow; deck slides on the voice flow and on dependencies (Gemini / Gemma / parser, Web Speech, Wispr Flow, Sarvam as backup).
+
+## 12. Understanding and replies: architecture, coverage and fixes (29 Nov 2026, evening)
+
+Built on branch `feature/ai-chat-flow` after friends tested the assistant. Not committed yet at the time of writing.
+
+### 12.1 How a sentence is understood and answered
+
+```
+ voice ─► speech to text ─► text ─► understanding ─► one tool call ─► server checks it ─► fixed reply ─► screen + voice
+          (12.4)                    (Gemini → Gemma → parser)        (ids, ledger maths)   (templates.py)
+```
+
+| Layer | What it does | Files |
+| --- | --- | --- |
+| Speech to text | The browser's own recogniser (Chrome, Edge, Safari), or recording in the page sent to `POST /api/stt` (Firefox, Brave, or when the browser's recogniser fails), or Wispr Flow / typing into the box | `frontend/src/voice/listen.js`, `record.js`, `backend/app/routers/stt.py` |
+| Quick words | yes / no / undo / close caught in the panel without a server call | `VoicePanel.jsx` (`WORDS`) |
+| Understanding | Turns the text into **one tool call**. Chain: Gemini Flash-Lite → Gemma (on 429 / timeout / error) → rule-based parser (no key, or both models failed). The AI never writes reply text and never adds numbers | `backend/app/ai/engine.py`, `gemini.py`, `parser.py`, `lexicon.py` |
+| Tools | `create_transaction`, `create_transactions`, `fetch_report`, `change_transaction` (edit / delete; `which` = last, match or **shown**), `find_entries` (read entries out), `create_account`, `app_action` (open a page, language), `control` (yes / no / undo / close / list), `chat` (small talk), `not_understood` | `gemini.py` (`TOOLS`) |
+| Checking | Every id is checked against the database; unknown accounts fall back to the default account, wrong-kind categories to "Other …", and the reply says so | `backend/app/routers/ai.py` (`_merge`) |
+| Maths | Totals, balances, highest / lowest, entry lists: SQL in the ledger | `backend/app/ledger.py`, `ai.py` (`_answer`, `_entries`) |
+| Reply | A fixed sentence per language with amounts in words ("இருநூறு ரூபாய்"), so what is spoken always equals what is saved | `backend/app/ai/templates.py` |
+| Voice out | Device voice; Tamil without a device voice uses the bundled Tamil voice; else text only | `frontend/src/voice/speak.js` |
+| Logging | One usage-log row per request; the exact words are kept when it went wrong (12.5) | `models.py` (`AiRequest`), `UsageLog.jsx` |
+
+The rule-based parser reads a sentence in four steps: (1) normalise (₹, "/-", 1,00,000, "2k", digits split from Tamil endings); (2) numbers, including English and Tamil number words, Tamil compounds (இருபத்தஞ்சு, முப்பத்தஞ்சாயிரம்) and "one and a half lakh"; the amount is the number marked as rupees, else the biggest one that is not a quantity ("2 kg", "3 people", "5 pm"); (3) categories and accounts from the database keywords plus `lexicon.py` (about 900 everyday English and Tamil words); Tamil words match by their start, so மருந்து also finds மருந்துக்கு; income words prefer income categories; (4) the intent, in a fixed order: change or delete a saved entry → yes / no / undo / close → small talk → open a page / language → follow-up answer → read entries out → question → one or several entries → not understood.
+
+### 12.2 What was fixed or added
+
+| Problem reported | Now |
+| --- | --- |
+| "Highest / lowest income" gave no answer | New answers: income category that brought the most / least, and the single biggest / smallest income entry (`top_income_category`, `lowest_income_category`, `largest_income`, `smallest_income`) |
+| "How are you" → "not understood" | Small talk: greeting, how are you, thanks, who are you, help ("what can you do"), bye (closes the panel), praise, sorry, today's date. A card waiting for yes is kept and reminded |
+| Tamil card said சேமி / ரத்து | Card asks "… சரியா?"; buttons **சரி** / **வேண்டாம்**; "சேர்த்துவிட்டேன்" after saving. Accepted replies include சரி, ஆமா, ஓகே, போடு, சேவ் பண்ணு, வேண்டாம், இல்ல, விடு, கேன்சல் |
+| Parser too weak without a key | Rewritten (12.3) |
+| Speech did not work in some browsers | 12.4 |
+| Failures not traceable | 12.5 |
+| (new) Add an account by voice | "add a new bank account called SBI Savings with 5000", "புது கணக்கு சேர் இந்தியன் பேங்க்": card with name, type, starting balance (amount owed for a card or loan); asks the name if missing; refuses a name that exists; yes adds it, undo removes it |
+| (new) Look up entries | "what was my last entry", "when did I last buy milk", "read yesterday's entries", "கடைசி பதிவு என்ன", "நேத்து என்னென்ன செலவு பண்ணேன்" → read out with a list on screen |
+| (new) Change or delete the entry just read out | "delete it", "change it to 300", "அதை நீக்கு", "அதை 250 ஆக மாத்து" (the panel sends `focus_id`) |
+
+### 12.3 Coverage: how much is understood
+
+Labelled test sentences in `backend/tests/corpus/` were written by separate helpers from how people talk, without seeing the parser: `en.jsonl` (542) and `ta.jsonl` (525) across all intents and all 30 categories; sentences with an amount in digits are also tried with three other amounts, giving **984 English and 930 Tamil** test sentences. `holdout_en.jsonl` and `holdout_ta.jsonl` (160 each) were written later and **never used for tuning**, so they give the honest figure. A sentence counts only if everything matches: tool, type, amount, account, category and day (or metric and period for a question).
+
+| Engine | English | Tamil |
+| --- | --- | --- |
+| Rule-based parser before (test set) | 57% | 47% |
+| Rule-based parser now (test set, tuned on it) | 98% | 96% |
+| **Rule-based parser now, unseen sentences** | **90%** | **91%** |
+| Gemma 4 (fallback model), unseen sentences | not measured: most calls hit the free-tier rate or time limit (11 of the 14 English calls that answered were right) | not measured |
+
+The goal was a parser that handles at least 70% of what the AI handles; on unseen sentences it is about 90%. Real speech will be messier than written test sentences, so the phrases logged in Settings (12.5) are the true measure. Run it:
+
+```powershell
+cd C:\Users\muthu-17234\Downloads\MySpace\ZfRepo\Voxpense\Voxpense-repo\backend; .\.venv\Scripts\python.exe -m tests.corpus.score
+```
+
+Add `--holdout --no-variants` for the unseen set, `--lang ta --show 30` to list misses, `--engine gemma` or `--engine gemini --limit 50` to score a model (uses the key in `..\.env`; Gemini Flash-Lite allows about 500 requests a day, so keep the limit small). `tests/test_voice_nov29.py` fails if the parser drops below 90% on the test set or 80% on the unseen set.
+
+### 12.4 Speech in every browser
+
+| Browser | Speech to text | Reading aloud |
+| --- | --- | --- |
+| Chrome, Edge (desktop and Android) | Browser recogniser | Device voices. Desktop Chrome on Windows has **no Tamil voice**, so Tamil replies use the bundled voice (38 MB, downloaded once, slow the first time). This is the likely cause of "no voice in Chrome" when the app is in Tamil. Edge on Windows has online Tamil voices |
+| Safari (Mac, iPhone) | Browser recogniser (needs Siri / dictation on); if it refuses, recording + Whisper in the browser | Device voices |
+| Firefox | Recording in the page + **Whisper in the browser** (no key, no server). Firefox's own on-device recogniser is never used: its first use pops up "Set up speech recognition?" with a ~785 MB download, and it heard Tamil as English ("language two", "or") | Device voices |
+| Brave | Its recogniser always fails ("network"): recording + Whisper in the browser | Device voices; if Brave hides the voice list, English uses the browser's default voice |
+
+- Firefox test on 29 Nov: no live words (expected: the server way only sees the sentence when you stop) and Tamil less clear than Chrome / Edge. Improved the same evening: the microphone stays open while the panel is open (it was re-opened for each sentence and cut the first word) with 0.7 s kept from just before each sentence; browser noise suppression is off (it clipped soft syllables); the end of a sentence is 2.2 s of quiet measured against the room's own background noise, so quiet words don't end it early; the button glows with the voice level and the status says "words appear when you pause", then "writing down what you said". Gemini is told it is everyday spoken Tamil (keep குடுத்தேன், நேத்து; English words like cash-ல stay in English letters; Tamil number words become digits; never translate) and is given the book's account and category names in both languages. Not yet re-tested with real Tamil speech.
+- Live words in Firefox would need a streaming speech service (for example Google Cloud Speech-to-Text or Sarvam, both with Tamil); not built.
+- **Whisper in the browser (added 29 Nov night)** for every browser whose own recogniser is missing or fails: Transformers.js runs OpenAI's Whisper inside a web worker (`frontend/src/voice/whisper.worker.js`, `whisper.js`), on the graphics card (WebGPU) when the browser allows, else the processor (WASM). Models from the Hugging Face hub, downloaded once and cached: `onnx-community/whisper-base` (~77 MB) for English, `onnx-community/whisper-small` (~250 MB) for Tamil. The download starts when the voice panel opens ("Getting listening ready (one time only)… 45%"). Settings › "Listening in this browser" lets the user switch to the server (Gemini) instead; the server is also the automatic backup if Whisper can't load.
+- Tested in the in-app browser (Chromium, WebGPU), feeding audio directly (the pane blocks the mic): English clip → "Lunch 200 Rs paid in cash" in 0.6 s. Tamil (audio from the bundled MMS Tamil voice, so robotic): Tamil script and digits always; about 1.5 s a sentence once loaded; spelling slips (சம்பலம் for சம்பளம், நிக்க for நீக்கு, வெட்தோல் for பெட்ரோல்). Of 5 sentences, the parser got 3 exactly right, 1 asked for the category, 1 (a question) was not understood. Not tested: real Tamil speech, the WASM (no graphics card) speed, phones.
+- **Bug found 29 Nov night (Muthu: "in Firefox nothing is printed", with both Whisper and Gemini):** the end-of-sentence check learned the room's background noise only before speech started, and browser noise suppression had been turned off, so on a normal microphone the background itself counted as speech and the recording never ended (it waited for the 30 s limit). Simulated: old check never ends in a noisy room; new check (`createVad` in `record.js`: background learned all the time, start at 3x background, end below 1.8x, 2.2 s of quiet) ends about 2.2 s after speech in quiet, noisy and very noisy rooms. Limit now 15 s.
+- End-to-end check in the in-app browser with a fake noisy microphone playing the test clip: live words appeared while speaking ("Lunch 200" at 4.3 s), the sentence ended about 2 s after the speech, final text at 6 s; the panel showed "Whisper · GPU".
+- Live words: while Whisper runs on the graphics card, the words so far are transcribed every 1.5 s and shown in the text box. Not with Whisper on the processor or with Gemini (too slow / uses quota).
+- The voice panel shows which engine listens in browsers that record ("Whisper · GPU", "Whisper · CPU", "Gemini"), to tell from a screenshot which path ran. A graphics-card model start that takes over 4 minutes falls back to the processor.
+- **Firefox test 29 Nov ~10:40 pm (screenshots):** English with "Whisper · GPU" came back as "." twice (what Whisper writes for near-silence: the recorded sound was almost empty); Tamil stayed on "writing down what you said" with no result. Changes: the browser's noise suppression is back on (it was off since earlier that evening, when Firefox still produced words), the recorder's output goes through a muted gain node (Firefox's echo cancellation can remove the voice if the recorder is wired straight to the speakers), results without any letter or digit count as nothing heard, and a sentence Whisper hasn't finished within 25 s (once the model is ready) goes to the server instead, for the rest of the visit. Settings › "Play my last recording" plays back what Vox recorded, with its length and loudest point, to tell a microphone problem from a recognition one. Not yet re-tested in Firefox.
+- **Firefox retest 29 Nov ~11 pm:** after those fixes the recording works: the label showed "Gemini", Tamil was written correctly ("இந்த மாசம் என்ன வகை செலவு அதிகமா செஞ்சிருக்கோம்" → top category answered, "சரி" saved the card). Gemini was used instead of Whisper, either because Settings said "On the server" or because Whisper failed or was too slow in Firefox; the panel now says "Gemini (backup)" in the second case and Settings shows the reason.
+- **Muthu, 29 Nov ~11:15 pm:** in Firefox Whisper failed every time (first sentence "nothing heard", then the switch to Gemini), while Gemini wrote the same recordings correctly. Likely Firefox's WebGPU giving Whisper wrong numbers. Decision and changes:
+  - **When the server has the Gemini key, browsers that record (Firefox, Brave, Safari with Siri off) use Gemini first** (default of Settings › "Listening in this browser" is now "On the server"). Whisper is used when the server can't transcribe (a fresh clone with no key), or when chosen in Settings.
+  - In Firefox, Whisper never uses the graphics card, only the processor (`voxpense.whisperDevice` = `wasm` in localStorage forces that anywhere, for testing). On the processor it gets twice the time (50 s) before falling back.
+  - Measured on Muthu's laptop, processor only (in-app browser with the graphics card switched off): English about 3 s a sentence, correct; Tamil about 11–12 s a short sentence and less accurate ("சம்பளம் இருபத்தஞ்சாயிரம் வந்தது" → "சம்வலம் இருபத்து தண்ணியாக இரம் வந்தது", amount lost). So Firefox without a key works for English but Tamil is slow and weak.
+- **Final decision, 29 Nov ~11:30 pm (Muthu: judges may run the GitHub code, with no key, in Firefox; Firefox's own recogniser worked at the start, only its popup was the problem):**
+  - Every browser with its own recogniser uses it again, **Firefox included** (live words, no key). Before Firefox's first use the panel explains the popup and reads it out: "Firefox listens on your computer. The first time, Firefox asks 'Set up speech recognition?' and downloads about 785 MB once. Tap 'Set it up', then 'Continue' in Firefox's box. Or type instead." Buttons: **Set it up** / **Type instead**; tapping the mic also counts as yes; remembered in the browser.
+  - "Not Now" on Firefox's popup (or its recogniser failing) switches to recording for the rest of the visit, instead of "mic blocked".
+  - **Tamil in Firefox never uses Firefox's engine** (it typed English for Tamil speech; and on 30 Nov Firefox reported Tamil as available, showed its set-up popup, and the set-up never finished, while English worked): Gemini when the server has the key, else Whisper on the processor (slow, ~12 s, weak).
+  - Recording browsers pick automatically: Whisper when it can use the graphics card (fast, live words; e.g. Brave), else Gemini if the server has the key, else Whisper anyway. Settings › "Listening in this browser": Automatic (default) / On this device / On the server.
+  - Checked by pretending to be Firefox in the in-app browser: no key → English uses Firefox's engine with the note, Tamil uses Whisper; with key → English Firefox's engine, Tamil Gemini; after "Not Now" → recording. Not yet tried in real Firefox.
+- If Firefox stays poor, the robust option is a cloud speech service that streams from any browser, like Edge does: Microsoft Azure Speech (the engine behind Edge's Tamil; JavaScript SDK works in Firefox, Safari and Brave, live words, ta-IN; free tier about 5 audio hours a month; needs an Azure Speech key, kept on the server with short-lived tokens for the page) or Google Cloud Speech-to-Text (ta-IN, streaming through the server). Sarvam (Indian, good with Tamil-English mixing) is another.
+- Better Tamil later: a Tamil-trained Whisper (`vasista22/whisper-tamil-small`, the most used) converted to ONNX and hosted; a browser-ready Tamil-trained `santhosh63/whisper-tamil-medium-web` exists but is ~780 MB and slow.
+- Recording uses the Web Audio API (every modern browser, only the usual microphone permission, nothing to install). The page finds the end of the sentence (2 s of quiet), makes a 16 kHz WAV and the server sends it to Gemini to transcribe. Needs the Gemini key; without it these browsers use typing or Wispr Flow, and the panel says so. Checked: a spoken test clip came back as "Lunch 200 rupees paid in cash".
+- Reading aloud now: keeps each utterance alive until it ends (Chrome otherwise drops it silently), resumes a paused engine, waits a moment after cancel, reads long replies sentence by sentence (Chrome's online voices stop after about 15 s), gives up after a timeout so the mic always reopens, and treats a blocked start as "text only".
+- The Firefox "install" prompt was Firefox's own speech recognition set-up ("Firefox runs speech recognition locally … a ~785 MB download"), seen in a screenshot on 29 Nov; it is now avoided as above. The page is also marked `translate="no"` so browsers don't offer to translate it.
+
+- Tamil replies in Chrome and Firefox (no Tamil device voice, so the bundled voice speaks): the bundled voice can only read Tamil letters and used to skip English words ("SBI Savings", "Cash"). They are now written the way they sound in Tamil letters first (`frontend/src/voice/tamilize.js`): a list of common words (bank → பேங்க், cash → கேஷ், GPay → ஜி பே), short capitals letter by letter (SBI → எஸ் பி ஐ, HDFC → ஹெச் டி எஃப் சி), and other names sounded out (Kavitha → கவிதா, Lakshmi Stores → லக்ஷ்மி ஸ்டோர்ஸ்). Edge has a Tamil device voice and needs none of this, which is why Edge sounds best.
+- Firefox wrote Tamil words in English letters: the transcription instruction now says every Tamil word must be in Tamil script, with examples (நேத்து, not nethu).
+- Tested by Muthu on 29 Nov night: Edge best, Chrome fine, Firefox worst (no live words; Tamil less accurate). Recommendation for users: Edge or Chrome, or Wispr Flow.
+
+### 12.4a Balance rules (29 Nov)
+
+- An expense may not take a Cash, bank, UPI, debit card, investment or other account below zero; income may not take a credit card or loan above zero (paying more than is due). Down to exactly zero is allowed. Checked by the server on every save and edit (`ledger.balance_problem`, `POST` / `PUT /api/transactions` answer 422 `not_enough_balance` or `more_than_due` with the balance), so the form and the voice panel both obey it.
+- Voice: "Cash has only four thousand rupees, so an expense of five thousand rupees would take it below zero. Which account?", with the other accounts as buttons; several entries at once are counted together. If there is no other account (a new book, Cash at ₹0), Vox says to set the balance in Accounts or add an account. A voice edit that would break the rule is refused with the reason.
+- Form: the message shows above the amount ("This account has only ₹0. Choose another account or a smaller amount.").
+- Not covered: deleting or undoing an income entry can still leave an account below zero.
+
+### 12.5 Tracking what went wrong
+
+- Every request row keeps **the user's words exactly as heard or typed, one line per turn** (`ai_requests.text`), the assistant's last reply (`reply`) and how many turns were not understood (`misses`). New columns are added to older databases on startup.
+- The words are dropped when a request ends well (saved or answered as understood) unless `LOG_AI_TEXT=true`; they are kept for not understood, unfinished, cancelled, corrected and undone requests. `LOG_MISSED_TEXT=false` turns this off.
+- Settings › Voice usage › **Phrases to improve** lists them (newest first) with the outcome and Vox's reply, with **Copy** and **Download** (JSON) to turn them into lexicon words, parser rules, prompt changes or new test sentences.
+
+### 12.6 Not done or not checked
+
+- Recording + server speech to text in a real Firefox, Brave or Safari with a microphone (the test browser blocks the mic); the end-of-sentence detection may need tuning in noisy rooms. The server route itself was checked with a recorded clip.
+- Gemini Flash-Lite was checked on 12 sentences only (all new tools worked; it reads "highest income" as the single biggest credit, also a sensible answer). A full Gemma run on the unseen set failed on rate / time limits at one request every 2 s; rerun slower (or on a paid key) to get a real score.
+- During the browser check on 29 Nov, a preview server ignored its scratch-database setting and the local `backend/data/voxpense.db` was reset to the sample book. Any test entries and usage-log rows in it were lost; the shared demo data is unaffected.
 
 ## Appendix A: Prototype HTML source (`voxpense-prototype.html`)
 

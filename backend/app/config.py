@@ -36,7 +36,10 @@ class Settings:
         self.app_env: str = os.getenv("APP_ENV", "development").strip().lower()
         self.allow_reset: bool = _env_bool("ALLOW_RESET", self.app_env != "production")
 
-        # Store the spoken sentence in the usage log? Off by default for privacy.
+        # The words of requests that went wrong (not understood, unfinished, cancelled,
+        # corrected) are kept in the usage log so they can be fixed; on by default.
+        self.log_missed_text: bool = _env_bool("LOG_MISSED_TEXT", True)
+        # Also keep the words of requests that went fine? Off by default for privacy.
         self.log_ai_text: bool = _env_bool("LOG_AI_TEXT", False)
 
     @property

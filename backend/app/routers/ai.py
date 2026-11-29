@@ -24,16 +24,16 @@ import time
 from datetime import date
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..ai import templates as tpl
 from ..ai.engine import AccountRef, CategoryRef, Context, ToolCall, get_understander
-from ..config import settings
 from ..db import get_db
 from ..i18n import CATEGORY_NAMES, category_label
 from ..ledger import (
     _conditions,
+    balance_problem,
     balances_paise,
     median_amount_paise,
     resolve_period,
@@ -41,8 +41,8 @@ from ..ledger import (
     totals_paise,
     with_shares,
 )
-from ..models import Account, AiRequest, Category, EntryKind, RequestMode, RequestOutcome, Transaction
-from ..schemas import AiIn, AiOut, Answer, Card, DateRange, Option, SpendRow, paise, rupees
+from ..models import Account, AccountType, AiRequest, Category, EntryKind, RequestMode, RequestOutcome, Transaction
+from ..schemas import AiIn, AiOut, Answer, Card, DateRange, EntryRow, NewAccount, Option, SpendRow, paise, rupees
 
 router = APIRouter(prefix="/api", tags=["ai"])
 
@@ -90,7 +90,18 @@ def _context(db: Session, body: AiIn, today: date) -> Context:
         pending=body.pending.model_dump(mode="json") if body.pending else None,
         pending_items=[c.model_dump(mode="json") for c in body.pending_items] if body.pending_items else None,
         history=body.history,
+        focus=_focus_of(db, body.focus_id),
+        new_account=body.new_account.model_dump(mode="json") if body.new_account else None,
     )
+
+
+def _focus_of(db: Session, focus_id: int | None) -> dict | None:
+    """The entry the last answer was about, as the understander sees it."""
+    row = db.get(Transaction, focus_id) if focus_id else None
+    if row is None:
+        return None
+    return {"id": row.id, "type": row.type.value, "amount": rupees(row.amount_paise), "account_id": row.account_id,
+            "category_id": row.category_id, "date": row.date.isoformat(), "note": row.note or ""}
 
 
 def _get_or_create_request(db: Session, body: AiIn, engine: str) -> AiRequest:
@@ -100,7 +111,7 @@ def _get_or_create_request(db: Session, body: AiIn, engine: str) -> AiRequest:
             mode=RequestMode.SPEECH if body.mode == "speech" else RequestMode.TEXT,
             lang=detect_lang(body.text),
             engine=engine,
-            text=body.text if settings.log_ai_text else None,
+            misses=0,
         )
         db.add(req)
         db.flush()
@@ -108,6 +119,8 @@ def _get_or_create_request(db: Session, body: AiIn, engine: str) -> AiRequest:
         req.followups += 1
         if req.lang != detect_lang(body.text):
             req.lang = "mixed"
+    # Exactly as heard or typed; a tapped option button is marked.
+    req.add_turn(f"[tap] {body.text}" if body.pick is not None else body.text)
     return req
 
 
@@ -239,8 +252,38 @@ def _list_options(req: AiRequest, card: Card, ctx: Context, engine: str,
                  options=opts, speak_text=speak, cards=cards or [], item_index=index)
 
 
+def _balance_words(db: Session, card: Card, problem: tuple[str, int], lang: str) -> str:
+    """"Cash has only four thousand rupees, so an expense of five thousand would take it below zero." """
+    code, balance = problem
+    account = tpl.name_of(db.get(Account, card.account_id), lang)
+    shown = max(balance, 0) if code == "not_enough_balance" else -min(balance, 0)
+    return tpl.t(code, lang, account=account, balance=tpl.say_amount(rupees(shown), lang),
+                 amount=tpl.say_amount(card.amount, lang))
+
+
+def _ask_other_account(db: Session, req: AiRequest, card: Card, problem, ctx: Context, engine: str,
+                       cards: list[Card] | None = None, index: int | None = None) -> AiOut:
+    """The account can't take this entry: say why, and ask for another one."""
+    why = _balance_words(db, card, problem, ctx.lang)
+    blocked = card.account_id
+    card = card.model_copy(update={"account_id": None, "account_default": False, "account_said": None})
+    if cards is not None and index is not None:
+        cards = list(cards)
+        cards[index] = card
+    opts = [Option(id=a.id, label=tpl.name_of(a, ctx.lang)) for a in ctx.accounts if a.id != blocked]
+    if not opts:  # a new book with only Cash at zero: nothing else to choose
+        return AiOut(action="error", request_id=req.id, engine=engine, error_code="balance",
+                     speak_text=_cap(f"{why} {tpl.t('balance_only_account', ctx.lang)}"))
+    speak = f"{why} {tpl.t('ask_account', ctx.lang)}"
+    return AiOut(action="ask", request_id=req.id, engine=engine, card=card, missing="account", options=opts,
+                 speak_text=speak, cards=cards or [], item_index=index)
+
+
 def _confirm(db: Session, req: AiRequest, card: Card, ctx: Context, engine: str) -> AiOut:
     lang = ctx.lang
+    problem = balance_problem(db, card.account_id, card.type, paise(card.amount))
+    if problem:
+        return _ask_other_account(db, req, card, problem, ctx, engine)
     account = db.get(Account, card.account_id)
     category = db.get(Category, card.category_id)
     usual = median_amount_paise(db, card.category_id)
@@ -278,10 +321,17 @@ def _confirm_many(db: Session, req: AiRequest, cards: list[Card], ctx: Context, 
 
 
 def _batch(db: Session, req: AiRequest, cards: list[Card], ctx: Context, engine: str) -> AiOut:
-    """Ask for the first missing detail of any card, else confirm them all."""
+    """Ask for the first missing detail of any card, else confirm them all (if every account can
+    take its entries, counted together)."""
     for i, c in enumerate(cards):
         if not _is_complete(c):
             return _ask(db, req, c, ctx, engine, cards=cards, index=i)
+    earlier: list[tuple[int, EntryKind, int]] = []
+    for i, c in enumerate(cards):
+        problem = balance_problem(db, c.account_id, c.type, paise(c.amount), also=earlier)
+        if problem:
+            return _ask_other_account(db, req, c, problem, ctx, engine, cards=cards, index=i)
+        earlier.append((c.account_id, c.type, paise(c.amount)))
     return _confirm_many(db, req, cards, ctx, engine)
 
 
@@ -338,12 +388,14 @@ def _answer(db: Session, req: AiRequest, args: dict, ctx: Context, engine: str) 
         elif metric == "count":
             speak = tpl.t("answer_count", lang, period=period_name, count=count)
             answer = Answer(metric=metric, period=period, range=rng, amount=0, count=count)
-        elif metric in ("top_category", "lowest_category"):
-            rows = with_shares(spend_by(db, Transaction.category_id, start, end))
-            if metric == "lowest_category":
-                rows = list(reversed(rows))  # smallest spend first (only categories with any spending)
+        elif metric in ("top_category", "lowest_category", "top_income_category", "lowest_income_category"):
+            kind = EntryKind.INCOME if "income" in metric else EntryKind.EXPENSE
+            rows = with_shares(spend_by(db, Transaction.category_id, start, end, kind))
+            if metric.startswith("lowest"):
+                rows = list(reversed(rows))  # smallest first (only categories with any entries)
             if not rows:
-                speak = tpl.t("answer_nothing", lang, period=period_name)
+                speak = tpl.t("answer_no_income" if kind == EntryKind.INCOME else "answer_nothing", lang,
+                              period=period_name)
                 answer = Answer(metric=metric, period=period, range=rng, amount=0)
             else:
                 top_id, top_paise, _ = rows[0]
@@ -352,19 +404,22 @@ def _answer(db: Session, req: AiRequest, args: dict, ctx: Context, engine: str) 
                 answer = Answer(metric=metric, period=period, range=rng, amount=rupees(top_paise),
                                 category_id=top_id,
                                 breakdown=[SpendRow(id=i, amount=rupees(p), share=s) for i, p, s in rows[:5]])
-        elif metric in ("largest_expense", "smallest_expense"):
-            size = Transaction.amount_paise.desc() if metric == "largest_expense" else Transaction.amount_paise.asc()
+        elif metric in ("largest_expense", "smallest_expense", "largest_income", "smallest_income"):
+            kind = EntryKind.INCOME if metric.endswith("income") else EntryKind.EXPENSE
+            size = Transaction.amount_paise.desc() if metric.startswith("largest") else Transaction.amount_paise.asc()
             row = db.scalars(
                 select(Transaction)
-                .where(*_conditions(start, end, account_id, category_id, EntryKind.EXPENSE))
+                .where(*_conditions(start, end, account_id, category_id, kind))
                 .order_by(size, Transaction.date.desc())
                 .limit(1)
             ).first()
             if row is None:
-                speak = tpl.t("answer_nothing", lang, period=period_name)
+                speak = tpl.t("answer_no_income" if kind == EntryKind.INCOME else "answer_nothing", lang,
+                              period=period_name)
                 answer = Answer(metric=metric, period=period, range=rng, amount=0)
             else:
-                key = "answer_largest" if metric == "largest_expense" else "answer_smallest"
+                key = {"largest_expense": "answer_largest", "smallest_expense": "answer_smallest",
+                       "largest_income": "answer_largest_income", "smallest_income": "answer_smallest_income"}[metric]
                 speak = tpl.t(key, lang, period=period_name, amount=say(row.amount_paise),
                               category=tpl.name_of(row.category, lang),
                               date=tpl.say_date(row.date, ctx.today, lang))
@@ -437,6 +492,11 @@ def _confirm_change(db: Session, req: AiRequest, row: Transaction, op: str, new:
         card = old
     else:
         card = new or old
+        problem = balance_problem(db, card.account_id, card.type, paise(card.amount or 0), replacing=row)
+        if problem:
+            speak = _balance_words(db, card, problem, ctx.lang) + " " + tpl.t("balance_not_changed", ctx.lang)
+            return AiOut(action="error", request_id=req.id, engine=engine, error_code="balance",
+                         speak_text=_cap(speak))
         account = db.get(Account, card.account_id)
         new_desc = _describe(db, card, ctx) + (f", {tpl.name_of(account, ctx.lang)}" if account else "")
         speak = tpl.t("confirm_edit", ctx.lang, old=_describe(db, old, ctx), new=new_desc)
@@ -448,6 +508,147 @@ def _not_found(req: AiRequest, ctx: Context, engine: str) -> AiOut:
     req.action = req.action or "unknown"
     return AiOut(action="error", request_id=req.id, engine=engine, error_code="not_understood",
                  speak_text=tpl.t("not_found_entry", ctx.lang))
+
+
+# --- adding an account ------------------------------------------------------------------
+
+
+def _merge_account(draft: NewAccount, args: dict, text: str | None = None) -> NewAccount:
+    data = draft.model_dump()
+    if args.get("name"):
+        data["name"] = str(args["name"]).strip()[:60] or None
+    elif text is not None and not data.get("name"):
+        from ..ai.parser import account_name_from
+
+        data["name"] = account_name_from(text, answer=True) or None
+    if args.get("type") in {t.value for t in AccountType}:
+        data["type"] = args["type"]
+    try:
+        if args.get("opening") is not None and 0 <= float(args["opening"]) <= 100_000_000:
+            data["opening"] = float(args["opening"])
+    except (TypeError, ValueError):
+        pass
+    return NewAccount(**data)
+
+
+def _account_reply(db: Session, req: AiRequest, draft: NewAccount, ctx: Context, engine: str) -> AiOut:
+    """Ask for the name, or read the new account back for a yes."""
+    lang = ctx.lang
+    req.action = "account"
+    if not draft.name:
+        return AiOut(action="ask", request_id=req.id, engine=engine, missing="account_name", new_account=draft,
+                     speak_text=tpl.t("ask_account_name", lang))
+    taken = db.scalars(select(Account).where(func.lower(Account.name) == draft.name.lower())).first()
+    if taken is not None:
+        return AiOut(action="ask", request_id=req.id, engine=engine, missing="account_name",
+                     new_account=draft.model_copy(update={"name": None}),
+                     speak_text=tpl.t("account_exists", lang, name=draft.name))
+    owed = draft.type in (AccountType.CREDIT_CARD, AccountType.LOAN)
+    kind = tpl.ACCOUNT_TYPE_NAMES.get(lang, tpl.ACCOUNT_TYPE_NAMES["en"])[draft.type.value]
+    speak = tpl.t("confirm_new_account_owed" if owed else "confirm_new_account", lang, type=kind, name=draft.name,
+                  amount=tpl.say_amount(draft.opening, lang))
+    return AiOut(action="confirm", op="add_account", request_id=req.id, engine=engine, new_account=draft,
+                 speak_text=speak)
+
+
+# --- reading entries out -------------------------------------------------------------------
+
+
+def _row_words(db: Session, row: Transaction, ctx: Context, short: bool = False) -> str:
+    lang = ctx.lang
+    cat = tpl.name_of(row.category, lang) if row.category else ""
+    amount = tpl.say_amount(rupees(row.amount_paise), lang)
+    if short:
+        return f"{cat} {amount}".strip()
+    key = "entry_row_income" if row.type == EntryKind.INCOME else "entry_row"
+    return tpl.t(key, lang, category=cat, amount=amount, account=tpl.name_of(row.account, lang),
+                 date=tpl.say_date(row.date, ctx.today, lang))
+
+
+def _entries(db: Session, req: AiRequest, args: dict, ctx: Context, engine: str) -> AiOut:
+    """"What was my last entry?", "yesterday's entries", "when did I last buy milk?"."""
+    lang = ctx.lang
+    which = args.get("which") if args.get("which") in ("last", "all") else "all"
+    account_id = args.get("account_id") if args.get("account_id") and db.get(Account, int(args["account_id"])) else None
+    category_id = args.get("category_id") if args.get("category_id") and db.get(Category, int(args["category_id"])) else None
+    kind = EntryKind(args["type"]) if args.get("type") in ("EXPENSE", "INCOME") else None
+    names = tpl.PERIOD_NAMES.get(lang, tpl.PERIOD_NAMES["en"])
+    start = end = None
+    period = args.get("period")
+    period_name = names["all"]
+    if args.get("date"):
+        try:
+            start = end = date.fromisoformat(str(args["date"]))
+            period_name = tpl.say_date(start, ctx.today, lang)
+            period = "custom"
+        except ValueError:
+            pass
+    elif period in ("today", "yesterday", "week", "prevWeek", "month", "lastMonth"):
+        start, end = resolve_period(period)
+        period_name = names[period]
+    elif which == "all":
+        period = "today"
+        start, end = resolve_period("today")
+        period_name = names["today"]
+    rows = db.scalars(
+        select(Transaction)
+        .where(*_conditions(start, end, account_id, int(category_id) if category_id else None, kind))
+        .order_by(Transaction.date.desc(), Transaction.created_at.desc(), Transaction.id.desc())
+        .limit(1 if which == "last" else 50)
+    ).all()
+    req.action = "find"
+    req.outcome = RequestOutcome.ANSWERED
+    rng = DateRange(from_=start, to=end) if start else None
+    as_rows = [EntryRow(id=r.id, type=r.type, amount=rupees(r.amount_paise), account_id=r.account_id,
+                        category_id=r.category_id, date=r.date, note=r.note or "") for r in rows]
+    if not rows:
+        speak = tpl.t("answer_no_entries", lang, period=period_name)
+        answer = Answer(metric="entries", period=period, range=rng, amount=0, count=0)
+        return AiOut(action="answer", request_id=req.id, engine=engine, speak_text=_cap(speak), answer=answer)
+    if len(rows) == 1:
+        key = "answer_entry_last" if which == "last" else "answer_entry_one"
+        speak = tpl.t(key, lang, desc=_row_words(db, rows[0], ctx)) + " " + tpl.t("entry_hint", lang)
+        answer = Answer(metric="entries", period=period, range=rng, amount=rupees(rows[0].amount_paise), count=1,
+                        entries=as_rows, category_id=rows[0].category_id, account_id=rows[0].account_id)
+        return AiOut(action="answer", request_id=req.id, engine=engine, speak_text=_cap(speak), answer=answer,
+                     focus_id=rows[0].id)
+    spent = [r for r in rows if r.type == EntryKind.EXPENSE]
+    total = sum(r.amount_paise for r in (spent or rows))
+    items = "; ".join(_row_words(db, r, ctx, short=True) for r in rows[:5])
+    if len(rows) > 5:
+        items += "; " + tpl.t("entries_more", lang, count=len(rows) - 5)
+    speak = tpl.t("answer_entries_many", lang, count=len(rows), period=period_name,
+                  amount=tpl.say_amount(rupees(total), lang), items=items)
+    answer = Answer(metric="entries", period=period, range=rng, amount=rupees(total), count=len(rows),
+                    entries=as_rows[:10])
+    return AiOut(action="answer", request_id=req.id, engine=engine, speak_text=_cap(speak), answer=answer)
+
+
+# --- small talk ------------------------------------------------------------------------
+
+CHAT_TOPICS = ("greeting", "how_are_you", "thanks", "who_are_you", "help", "bye", "praise", "sorry", "date")
+
+
+def _chat(req: AiRequest, topic: str, body: AiIn, ctx: Context, engine: str, items: list[Card],
+          index: int | None) -> AiOut:
+    """"How are you", "thank you", "what can you do": a friendly fixed reply. A card that is
+    waiting is kept, and the reply reminds the user about it."""
+    topic = topic if topic in CHAT_TOPICS else "greeting"
+    lang = ctx.lang
+    if topic == "date":
+        speak = tpl.t("chat_date", lang, date=tpl.say_full_date(ctx.today, lang))
+    else:
+        speak = tpl.t(f"chat_{topic}", lang)
+    waiting = (body.pending is not None and _is_complete(body.pending)) or (items and all(_is_complete(c) for c in items))
+    if topic != "bye" and waiting:
+        speak += " " + tpl.t("chat_card_waiting", lang)
+    elif topic != "bye" and (body.pending is not None or items):
+        speak += " " + tpl.t("chat_card_open", lang)
+    req.action = req.action or "chat"
+    if body.pending is None and not items:
+        req.outcome = RequestOutcome.ANSWERED
+    return AiOut(action="chat", intent=topic, request_id=req.id, engine=engine, speak_text=speak,
+                 card=body.pending, cards=items, item_index=index)
 
 
 # --- the route -----------------------------------------------------------------------
@@ -466,6 +667,11 @@ def understand(body: AiIn, db: Session = Depends(get_db)) -> AiOut:
     index = body.item_index if body.item_index is not None and 0 <= body.item_index < len(items) else None
 
     def done(out: AiOut) -> AiOut:
+        req.reply = out.speak_text[:500] if out.speak_text else None
+        if out.action == "error" and out.error_code == "not_understood":
+            req.misses = (req.misses or 0) + 1
+        if req.outcome == RequestOutcome.ANSWERED:
+            req.ended_well()
         _finish(db, req, started)
         return out
 
@@ -495,11 +701,41 @@ def understand(body: AiIn, db: Session = Depends(get_db)) -> AiOut:
     engine = understander.name
     req.engine = engine
 
+    # An account being added: the name, type or starting balance, or a yes / no.
+    if body.new_account is not None and not (call is not None and call.tool in ("control", "chat")):
+        draft = body.new_account
+        if call is not None and call.tool == "create_account":
+            draft = _merge_account(draft, call.args)
+        elif call is not None and call.tool in ("create_transaction", "create_many") and draft.name:
+            args = call.args["items"][0] if call.tool == "create_many" else call.args
+            if args.get("amount") is not None:
+                req.edited = True
+                draft = _merge_account(draft, {"opening": args["amount"]})
+        elif not draft.name:
+            draft = _merge_account(draft, {}, body.text)
+        return done(_account_reply(db, req, draft, ctx, engine))
+
+    if call is not None and call.tool == "create_account" and body.pending is None and not items:
+        return done(_account_reply(db, req, _merge_account(NewAccount(), call.args), ctx, engine))
+
+    if call is not None and call.tool == "find_entries" and body.pending is None and not items:
+        return done(_entries(db, req, call.args, ctx, engine))
+
+    # "delete it" right after an entry was read out: that entry.
+    if call is not None and call.tool == "control" and call.args.get("intent") == "undo" and ctx.focus \
+            and body.pending is None and not items:
+        row = db.get(Transaction, ctx.focus["id"])
+        if row is not None:
+            return done(_confirm_change(db, req, row, "delete", None, ctx, engine))
+
     if call is None:
         req.action = req.action or "unknown"
         return done(AiOut(action="error", request_id=req.id, engine=engine, error_code="not_understood",
                           speak_text=tpl.t("not_understood", body.lang), card=body.pending, cards=items,
                           item_index=index))
+
+    if call.tool == "chat":
+        return done(_chat(req, call.args.get("topic") or "greeting", body, ctx, engine, items, index))
 
     if call.tool == "control":
         intent = call.args["intent"]
@@ -535,7 +771,8 @@ def understand(body: AiIn, db: Session = Depends(get_db)) -> AiOut:
         return done(_confirm_change(db, req, row, "edit", new, ctx, engine))
 
     if call.tool == "change_transaction" and body.pending is None and not items:
-        row = _find_entry(db, call.args["which"], call.args["find"])
+        row = db.get(Transaction, ctx.focus["id"]) if call.args["which"] == "shown" and ctx.focus else None
+        row = row or _find_entry(db, "last" if call.args["which"] == "shown" else call.args["which"], call.args["find"])
         if row is None:
             return done(_not_found(req, ctx, engine))
         new = _merge(_card_of(row), call.args["changes"], db, today) if call.args["action"] == "edit" else None

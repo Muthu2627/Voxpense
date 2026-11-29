@@ -4,7 +4,9 @@ import { useNavigate } from "react-router-dom";
 import {
   askAi,
   closeAiRequest,
+  createAccount,
   createTransaction,
+  deleteAccount,
   deleteTransactionByVoice,
   getMeta,
   undoTransaction,
@@ -16,8 +18,19 @@ import "./VoicePanel.css";
 import { accountName } from "../utils/accounts.js";
 import { categoryName } from "../utils/categories.js";
 import { formatDate } from "../utils/date.js";
+import { errorMessage } from "../utils/errors.js";
 import { formatINR } from "../utils/money.js";
-import { canListen, listen } from "../voice/listen.js";
+import {
+  acceptFirefoxSetup,
+  canListen,
+  engineLabel,
+  firefoxNeedsSetupNote,
+  listen,
+  listenEngine,
+  releaseMic,
+  setServerStt,
+} from "../voice/listen.js";
+import { onWhisperStatus, preloadWhisper } from "../voice/whisper.js";
 import { speak, stopSpeaking } from "../voice/speak.js";
 
 // The voice panel: one conversation with the assistant, opened over any screen.
@@ -98,6 +111,7 @@ const freshConversation = () => ({
   targetId: null, // the saved entry being edited or deleted
   original: null, // that entry as it was, to show the change and to undo
   source: null, // how that entry was first added; kept when it is edited
+  newAccount: null, // an account being added by voice: { name, type, opening }
   fails: 0,
   history: [],
 });
@@ -122,6 +136,7 @@ export default function VoicePanel({ onClose, onDataChanged }) {
   const [input, setInput] = useState("");
   const [status, setStatus] = useState("ready"); // ready | listening | waiting | thinking | speaking
   const [voicePct, setVoicePct] = useState(null);
+  const [sttPct, setSttPct] = useState(null); // the in-browser speech model downloading (first time only)
   const [mode, setMode] = useState(() => (readStored("voxpense.voiceMode", "speech") === "text" ? "text" : "speech"));
   const [readAloud, setReadAloud] = useState(() => readStored("voxpense.readAloud", "1") !== "0");
   const [now, setNow] = useState(Date.now());
@@ -129,6 +144,7 @@ export default function VoicePanel({ onClose, onDataChanged }) {
   // Conversation state lives in refs: async handlers always see the latest.
   const conv = useRef(freshConversation());
   const undoRef = useRef(null); // { op, ids, original, source, until } of the last voice save, change or delete
+  const focusRef = useRef(null); // the entry the last answer read out: "delete it" / "change it to 300" act on it
   const lastHeardRef = useRef(Date.now()); // the last time anything was said, typed or replied
   const micOffRef = useRef(false); // the user tapped the mic off: don't reopen it by itself
   const busy = useRef(false);
@@ -141,6 +157,8 @@ export default function VoicePanel({ onClose, onDataChanged }) {
   const readAloudRef = useRef(readAloud);
   const logRef = useRef(null);
   const inputRef = useRef(null);
+  const micBtnRef = useRef(null); // the server way shows the microphone level on the button
+  const ffNoteShown = useRef(false); // the Firefox set-up note was shown in this panel
   modeRef.current = mode;
   readAloudRef.current = readAloud;
 
@@ -172,11 +190,22 @@ export default function VoicePanel({ onClose, onDataChanged }) {
   }, []);
 
   const startListening = useCallback(() => {
-    if (!canListen() || busy.current || !mounted.current) return;
+    if (!canListen(lang) || busy.current || !mounted.current) return;
+    // Firefox's own recogniser asks for a one-time set-up the first time: explain it before the
+    // popup appears, and wait for the user to choose (the buttons start it, or switch to typing).
+    if (firefoxNeedsSetupNote(lang)) {
+      if (!ffNoteShown.current) {
+        ffNoteShown.current = true;
+        add({ from: "bot", kind: "ffsetup", text: t("voice.firefoxNote") });
+        if (readAloudRef.current) speak(t("voice.firefoxNote"), lang); // read out, without listening after
+      }
+      setStatus("ready");
+      return;
+    }
     stopSpeaking();
     // A recogniser left over from before (it can die silently) is replaced, never waited for.
     stopListenRef.current = null;
-    setStatus("listening");
+    setStatus(listenEngine(lang) === "browser" ? "listening" : "recording");
     const stop = listen({
       lang,
       onText: (text) => {
@@ -187,7 +216,7 @@ export default function VoicePanel({ onClose, onDataChanged }) {
       onEnd: (finalText) => {
         if (stopListenRef.current === stop) stopListenRef.current = null;
         if (!mounted.current) return;
-        setStatus((s) => (s === "listening" ? "ready" : s));
+        setStatus((s) => (["listening", "recording", "transcribing", "thinking"].includes(s) ? "ready" : s));
         if (finalText) {
           sendRef.current(finalText, "speech");
           return;
@@ -202,10 +231,18 @@ export default function VoicePanel({ onClose, onDataChanged }) {
           }, 250);
         }
       },
+      onBusy: () => mounted.current && setStatus("transcribing"),
+      onLevel: (level) => micBtnRef.current?.style.setProperty("--level", level.toFixed(2)),
       onError: (code) => {
         if (!mounted.current) return;
-        if (code === "not-allowed" || code === "service-not-allowed") {
-          add({ from: "bot", kind: "info", text: t("voice.micBlocked") });
+        if (code === "switched") {
+          // The browser's recogniser failed (Brave, Safari with Siri off): the next
+          // listen records through the server. onEnd reopens the mic by itself.
+          add({ from: "bot", kind: "info", text: t("voice.micSwitched") });
+          return;
+        }
+        if (code === "not-allowed" || code === "service-not-allowed" || code === "firefox-setup") {
+          add({ from: "bot", kind: "info", text: t(code === "firefox-setup" ? "voice.firefoxSetup" : "voice.micBlocked") });
           setMode("text");
           store("voxpense.voiceMode", "text");
         } else if (code === "audio-capture" || code === "network") {
@@ -275,7 +312,8 @@ export default function VoicePanel({ onClose, onDataChanged }) {
 
   async function save() {
     const cards = cardsToSave();
-    const { requestId, op, targetId, original, source } = conv.current;
+    const { requestId, op, targetId, original, source, newAccount } = conv.current;
+    if (op === "add_account") return saveAccount(newAccount, requestId);
     if (!cards.length || busy.current) return;
     busy.current = true;
     setStatus("thinking");
@@ -303,6 +341,7 @@ export default function VoicePanel({ onClose, onDataChanged }) {
       }
       retireCards(false);
       resetConversation();
+      if (op !== "create") focusRef.current = null; // that entry was changed or deleted
       onDataChanged?.();
       // The undo time starts once "Saved… say undo" has been read out.
       const done = { op, ids, original, source, until: Date.now() + 20 * UNDO_MS };
@@ -315,9 +354,36 @@ export default function VoicePanel({ onClose, onDataChanged }) {
       if (undoRef.current === done) undoRef.current = { ...done, until: Date.now() + UNDO_MS };
       setNow(Date.now());
       if (mounted.current && modeRef.current === "speech" && !micOffRef.current) startListening();
-    } catch {
+    } catch (error) {
       busy.current = false;
       if (ids.length) onDataChanged?.(); // some were saved before the failure
+      const text = errorMessage(error, "voice.saveFailed");
+      add({ from: "bot", kind: "error", text });
+      say(text);
+    }
+  }
+
+  async function saveAccount(draft, requestId) {
+    if (!draft?.name || busy.current) return;
+    busy.current = true;
+    setStatus("thinking");
+    try {
+      const row = await createAccount({ name: draft.name, type: draft.type, opening: draft.opening ?? 0 });
+      if (requestId) closeAiRequest(requestId, "CONFIRMED").catch(() => {});
+      retireCards(false);
+      resetConversation();
+      onDataChanged?.();
+      const done = { op: "add_account", ids: [row.id], requestId, until: Date.now() + 20 * UNDO_MS };
+      undoRef.current = done;
+      const text = t("voice.savedAccount", { name: row.name });
+      add({ from: "bot", kind: "saved", text, txnIds: done.ids });
+      busy.current = false;
+      await say(text, { listenAfter: false });
+      if (undoRef.current === done) undoRef.current = { ...done, until: Date.now() + UNDO_MS };
+      setNow(Date.now());
+      if (mounted.current && modeRef.current === "speech" && !micOffRef.current) startListening();
+    } catch {
+      busy.current = false;
       add({ from: "bot", kind: "error", text: t("voice.saveFailed") });
       say(t("voice.saveFailed"));
     }
@@ -342,11 +408,16 @@ export default function VoicePanel({ onClose, onDataChanged }) {
     undoRef.current = null;
     setNow(Date.now());
     try {
-      if (last.op === "edit") await updateTransaction(last.ids[0], bodyOf(last.original, last.source));
+      if (last.op === "add_account") {
+        await deleteAccount(last.ids[0]);
+        if (last.requestId) closeAiRequest(last.requestId, "UNDONE").catch(() => {});
+      } else if (last.op === "edit") await updateTransaction(last.ids[0], bodyOf(last.original, last.source));
       else if (last.op === "delete") await createTransaction(bodyOf(last.original, last.source));
       else for (const id of last.ids) await undoTransaction(id);
       onDataChanged?.();
-      const undoneText = t(last.op === "edit" ? "voice.undoneEdit" : last.op === "delete" ? "voice.undoneDelete" : "voice.undone");
+      const undoneText = t(
+        last.op === "add_account" ? "voice.undoneAccount" : last.op === "edit" ? "voice.undoneEdit" : last.op === "delete" ? "voice.undoneDelete" : "voice.undone"
+      );
       add({ from: "bot", kind: "info", text: undoneText });
       say(undoneText);
     } catch {
@@ -354,10 +425,10 @@ export default function VoicePanel({ onClose, onDataChanged }) {
     }
   }
 
-  async function close() {
-    const { requestId, awaitingConfirm, pending, items } = conv.current;
-    if (requestId && (awaitingConfirm || pending || items)) closeAiRequest(requestId, "CANCELLED").catch(() => {});
-    await say(t("voice.closing"), { listenAfter: false });
+  async function close(alreadySaidBye = false) {
+    const { requestId, awaitingConfirm, pending, items, newAccount } = conv.current;
+    if (requestId && (awaitingConfirm || pending || items || newAccount)) closeAiRequest(requestId, "CANCELLED").catch(() => {});
+    if (!alreadySaidBye) await say(t("voice.closing"), { listenAfter: false });
     onClose();
   }
 
@@ -366,6 +437,19 @@ export default function VoicePanel({ onClose, onDataChanged }) {
     const c = conv.current;
     if (out.speak_text) c.history.push({ role: "assistant", text: out.speak_text });
     const many = out.cards?.length > 1;
+
+    if (out.action === "chat") {
+      // Small talk ("how are you", "thank you"): a friendly reply; a card in progress stays as it is.
+      if (!c.pending && !c.items) c.requestId = null;
+      c.fails = 0;
+      add({ from: "bot", kind: "info", text: out.speak_text });
+      if (out.intent === "bye") {
+        say(out.speak_text, { listenAfter: false }).then(() => mounted.current && close(true));
+      } else {
+        say(out.speak_text);
+      }
+      return;
+    }
 
     if (out.action === "control") {
       if (out.intent === "open" && PAGES[out.target]) {
@@ -384,14 +468,34 @@ export default function VoicePanel({ onClose, onDataChanged }) {
         return;
       }
       if (out.intent === "confirm" && c.awaitingConfirm) save();
-      else if (out.intent === "cancel" && (c.awaitingConfirm || c.pending || c.items)) cancel();
+      else if (out.intent === "cancel" && (c.awaitingConfirm || c.pending || c.items || c.newAccount)) cancel();
       else if (out.intent === "undo") undo();
       else if (out.intent === "close") close();
       else say(t(c.awaitingConfirm ? "voice.confirmAgain" : "voice.hello"));
       return;
     }
 
-    if (out.action === "ask") {
+    if (out.action === "ask" && out.missing === "account_name") {
+      c.requestId = out.request_id;
+      c.newAccount = out.new_account;
+      c.pending = null;
+      c.items = null;
+      c.awaitingConfirm = false;
+      c.fails = 0;
+      add({ from: "bot", kind: "ask", text: out.speak_text });
+      say(out.speak_text);
+    } else if (out.action === "confirm" && out.op === "add_account") {
+      retireCards(c.awaitingConfirm);
+      c.requestId = out.request_id;
+      c.newAccount = out.new_account;
+      c.pending = null;
+      c.items = null;
+      c.op = "add_account";
+      c.awaitingConfirm = true;
+      c.fails = 0;
+      add({ from: "bot", kind: "confirm", live: true, text: out.speak_text, cards: [], account: out.new_account, op: "add_account" });
+      say(out.speak_text);
+    } else if (out.action === "ask") {
       c.requestId = out.request_id;
       c.pending = many ? null : out.card;
       c.items = many ? out.cards : null;
@@ -417,7 +521,14 @@ export default function VoicePanel({ onClose, onDataChanged }) {
       say(out.speak_text);
     } else if (out.action === "answer") {
       resetConversation();
+      focusRef.current = out.focus_id ?? null;
       add({ from: "bot", kind: "answer", text: out.speak_text, answer: out.answer });
+      say(out.speak_text);
+    } else if (out.error_code === "balance") {
+      // A change that would break the balance rule: say why; nothing was changed.
+      retireCards(false);
+      resetConversation();
+      add({ from: "bot", kind: "error", text: out.speak_text });
       say(out.speak_text);
     } else if (out.error_code === "not_understood" && c.awaitingConfirm) {
       // A card is waiting: keep it and ask the yes/no again, however many times.
@@ -475,6 +586,8 @@ export default function VoicePanel({ onClose, onDataChanged }) {
         original: c.op !== "create" ? c.original : undefined,
         history: c.history.slice(-6),
         pick,
+        new_account: c.newAccount ?? undefined,
+        focus_id: focusRef.current ?? undefined,
       });
       c.history.push({ role: "user", text });
       busy.current = false;
@@ -498,6 +611,7 @@ export default function VoicePanel({ onClose, onDataChanged }) {
     getMeta()
       .then((data) => {
         if (!mounted.current) return;
+        setServerStt(data.stt_available);
         setMeta(data);
         setEngine((e) => e ?? data.ai_engine);
       })
@@ -525,10 +639,23 @@ export default function VoicePanel({ onClose, onDataChanged }) {
       stopListenRef.current = null;
       stop?.();
       stopSpeaking();
+      releaseMic();
     };
     // opened once per visit; language changes don't restart the conversation
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Browsers without a working recogniser (Firefox, Brave): get the in-browser speech model
+  // ready as soon as the panel opens, so the first sentence isn't kept waiting.
+  useEffect(() => {
+    const off = onWhisperStatus((s) => {
+      if (!mounted.current || s.lang !== lang) return;
+      if (s.pct != null) setSttPct(s.pct < 100 ? s.pct : null);
+      if (s.ready || s.failed) setSttPct(null);
+    });
+    if (listenEngine(lang) === "local") preloadWhisper(lang);
+    return off;
+  }, [lang]);
 
   // Escape closes; the page behind doesn't scroll while the panel is open
   useEffect(() => {
@@ -606,7 +733,7 @@ export default function VoicePanel({ onClose, onDataChanged }) {
   const askedSomething = messages.some((m) => m.from === "me");
   // only the newest message can still be a question with buttons
   const lastBotId = [...messages].reverse().find((m) => m.from === "bot" && m.kind !== "info")?.id;
-  const listening = status === "listening";
+  const listening = status === "listening" || status === "recording";
   const examples = t("voice.examples", { returnObjects: true });
 
   return (
@@ -626,8 +753,14 @@ export default function VoicePanel({ onClose, onDataChanged }) {
           <div className="vp-sub">
             <span className={`voice-status is-${status}`} role="status">
               <span className="dot" aria-hidden="true" />
-              {voicePct != null ? t("voice.status.voiceDownload", { pct: voicePct }) : t(`voice.status.${status}`)}
+              {sttPct != null
+                ? t("voice.status.sttDownload", { pct: sttPct })
+                : voicePct != null
+                ? t("voice.status.voiceDownload", { pct: voicePct })
+                : t(`voice.status.${status}`)}
             </span>
+            {/* How this browser hears, when it isn't the browser's own recogniser (helps when testing). */}
+            {engineLabel(lang) && <span className="badge" title={t("voice.engineHelp")}>{engineLabel(lang)}</span>}
             {/* Only shown when the AI is off (a clone without a key): the brief allows "key not set". */}
             {engine === "parser" && <span className="badge">{t("voice.engine.parser")}</span>}
             <label className="voice-toggle">
@@ -659,6 +792,13 @@ export default function VoicePanel({ onClose, onDataChanged }) {
                     onCancel={cancel}
                     onUndo={undo}
                     onForm={openForm}
+                    onFirefoxOk={() => {
+                      acceptFirefoxSetup();
+                      micOffRef.current = false;
+                      lastHeardRef.current = Date.now();
+                      startListening(); // a tap: Firefox shows its set-up popup now
+                    }}
+                    onFirefoxType={() => changeMode("text")}
                     busy={status === "thinking"}
                   />
                 )}
@@ -688,10 +828,11 @@ export default function VoicePanel({ onClose, onDataChanged }) {
           }}
         >
           <div className="composer-row">
-            {canListen() && (
+            {canListen(lang) && (
               <button
                 type="button"
-                className={`mic-btn${listening ? " on" : ""}`}
+                ref={micBtnRef}
+                className={`mic-btn${listening ? " on" : ""}${status === "recording" ? " rec" : ""}`}
                 aria-label={t(listening ? "voice.stopListening" : "voice.listen")}
                 aria-pressed={listening}
                 onClick={() => {
@@ -701,10 +842,11 @@ export default function VoicePanel({ onClose, onDataChanged }) {
                   } else {
                     micOffRef.current = false;
                     lastHeardRef.current = Date.now();
+                    if (firefoxNeedsSetupNote(lang)) acceptFirefoxSetup(); // tapping the mic is a yes
                     startListening();
                   }
                 }}
-                disabled={status === "thinking"}
+                disabled={status === "thinking" || status === "transcribing"}
               >
                 <MicIcon aria-hidden="true" />
               </button>
@@ -733,7 +875,7 @@ export default function VoicePanel({ onClose, onDataChanged }) {
                 {t("voice.modeType")}
               </button>
             </div>
-            {!canListen() && <p className="muted small">{t("voice.noMic")}</p>}
+            {!canListen(lang) && <p className="muted small">{t("voice.noMic")}</p>}
           </div>
         </form>
       </section>
@@ -806,16 +948,24 @@ const ANSWER_LABEL = {
   lowest_category: "voice.lowestCategory",
   smallest_expense: "voice.smallest",
   count: "voice.entries",
+  top_income_category: "voice.topIncome",
+  lowest_income_category: "voice.lowestIncome",
+  largest_income: "voice.largestIncome",
+  smallest_income: "voice.smallestIncome",
+  entries: "voice.entriesFound",
 };
+const ONE_ENTRY = ["largest_expense", "smallest_expense", "largest_income", "smallest_income"];
+const NAMES_CATEGORY = ["top_category", "lowest_category", "top_income_category", "lowest_income_category", ...ONE_ENTRY];
 
 function AnswerBody({ a, t, accounts, categories }) {
   const catName = (id) => categoryName(categories[id]);
   const accName = (id) => accountName(accounts[id]);
   let label = t(ANSWER_LABEL[a.metric] ?? "voice.spent");
   if (a.metric === "balance") label = `${t(a.amount < 0 ? "voice.owed" : "voice.balance")} · ${accName(a.account_id)}`;
-  if (["top_category", "lowest_category", "largest_expense", "smallest_expense"].includes(a.metric) && a.category_id) {
+  if (NAMES_CATEGORY.includes(a.metric) && a.category_id) {
     label += ` · ${catName(a.category_id)}`;
   }
+  if (a.metric === "entries") label = t("voice.entriesFound", { count: a.count ?? 0 });
   const big =
     a.metric === "count" ? String(a.count ?? 0) : formatINR(a.metric === "balance" ? Math.abs(a.amount) : a.amount);
   return (
@@ -825,19 +975,37 @@ function AnswerBody({ a, t, accounts, categories }) {
         {a.range?.from ? ` · ${formatDate(a.range.from)} – ${formatDate(a.range.to)}` : ""}
       </span>
       <strong className="vcard-amount">{big}</strong>
-      {(a.metric === "largest_expense" || a.metric === "smallest_expense") && a.date && (
+      {ONE_ENTRY.includes(a.metric) && a.date && (
         <span className="muted small">
           {formatDate(a.date)}
           {a.note ? ` · ${a.note}` : ""}
           {a.account_id ? ` · ${accName(a.account_id)}` : ""}
         </span>
       )}
+      {a.metric === "entries" && a.entries?.length > 0 && (
+        <ul className="vp-entries">
+          {a.entries.map((e) => (
+            <li key={e.id}>
+              <span className="vp-entry-main">
+                {catName(e.category_id)}
+                <span className="muted small">
+                  {" · "}
+                  {formatDate(e.date)} · {accName(e.account_id)}
+                  {e.note ? ` · ${e.note}` : ""}
+                </span>
+              </span>
+              <span className={`vp-entry-amt ${e.type === "INCOME" ? "income" : "expense"}`}>{formatINR(e.amount)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       {a.breakdown?.length > 0 && <Bars rows={a.breakdown} nameOf={a.metric === "total_balance" ? accName : catName} />}
     </>
   );
 }
 
-function BotMessage({ m, t, accounts, categories, undoLeft, latest, onPick, onConfirm, onCancel, onUndo, onForm, busy }) {
+function BotMessage({ m, t, accounts, categories, undoLeft, latest, onPick, onConfirm, onCancel, onUndo, onForm,
+  onFirefoxOk, onFirefoxType, busy }) {
   if (m.kind === "confirm") {
     const many = m.cards.length > 1;
     return (
@@ -857,6 +1025,20 @@ function BotMessage({ m, t, accounts, categories, undoLeft, latest, onPick, onCo
               })}
             </p>
           )}
+          {m.account && (
+            <div className="vcard-one">
+              <div className="vcard-top">
+                <span className="badge badge-accent">{t("voice.newAccount")}</span>
+                <strong className="vcard-amount">{m.account.name}</strong>
+              </div>
+              <dl>
+                <dt>{t("accountForm.type")}</dt>
+                <dd>{t(`accountTypes.${m.account.type}`)}</dd>
+                <dt>{t(["CREDIT_CARD", "LOAN"].includes(m.account.type) ? "voice.owedNow" : "voice.startingBalance")}</dt>
+                <dd>{formatINR(m.account.opening ?? 0)}</dd>
+              </dl>
+            </div>
+          )}
           {m.cards.map((c, i) => (
             <div key={i} className={many ? "vcard-item" : "vcard-one"}>
               <CardBody c={c} t={t} accounts={accounts} categories={categories} />
@@ -870,7 +1052,9 @@ function BotMessage({ m, t, accounts, categories, undoLeft, latest, onPick, onCo
           {m.live && (
             <div className="btn-row">
               <button type="button" className="btn btn-primary" onClick={onConfirm} disabled={busy}>
-                {many
+                {m.op === "add_account"
+                  ? t("voice.confirmAccount")
+                  : many
                   ? t("voice.confirmAll", { count: m.cards.length })
                   : t(m.op === "delete" ? "voice.confirmDelete" : m.op === "edit" ? "voice.confirmEdit" : "voice.confirm")}
               </button>
@@ -916,6 +1100,16 @@ function BotMessage({ m, t, accounts, categories, undoLeft, latest, onPick, onCo
         <button type="button" className="btn btn-primary" onClick={onForm}>
           {t("voice.useForm")}
         </button>
+      )}
+      {m.kind === "ffsetup" && latest && (
+        <div className="btn-row">
+          <button type="button" className="btn btn-primary" onClick={onFirefoxOk}>
+            {t("voice.firefoxOk")}
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={onFirefoxType}>
+            {t("voice.firefoxType")}
+          </button>
+        </div>
       )}
     </div>
   );

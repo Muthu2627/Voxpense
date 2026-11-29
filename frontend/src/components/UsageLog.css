@@ -60,3 +60,9 @@
 .tone-warn { background: #fff4d6; color: #6b4b00; }
 .tone-bad { background: var(--expense-soft); color: var(--expense); }
 .tone-muted { background: var(--sunk); color: var(--ink-2); }
+
+/* Phrases to improve: the exact words of requests that went wrong */
+.usage-actions { display: flex; gap: 6px; }
+.usage-help { margin: -6px 0 0; }
+.usage-said { margin: 0; padding-left: 20px; font-size: 0.9375rem; overflow-wrap: anywhere; }
+.usage-reply { margin: 0; font-size: 0.8125rem; color: var(--ink-2); overflow-wrap: anywhere; }

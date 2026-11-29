@@ -61,7 +61,7 @@ def test_tamil_reply_uses_tamil_template_and_names(client):
     assert out["action"] == "confirm"
     # Tamil template, amount in Tamil words, the system category in Tamil;
     # the account is spoken as the user named it.
-    assert "நூற்று ஐம்பது ரூபாய்" in out["speak_text"] and "சேமிக்கவா" in out["speak_text"]
+    assert "நூற்று ஐம்பது ரூபாய்" in out["speak_text"] and "சரியா?" in out["speak_text"]
     assert "காய்கறி & பழங்கள்" in out["speak_text"] and "Cash" in out["speak_text"]
     assert _log(client, out["request_id"])["lang"] == "ta"
 
@@ -182,7 +182,7 @@ def test_question_last_week_by_category(client):
 
 
 def test_not_understood(client):
-    out = _ai(client, "hello there")
+    out = _ai(client, "play some music")
     assert out["action"] == "error" and out["error_code"] == "not_understood"
     assert out["speak_text"].startswith("Sorry")
     log = _log(client, out["request_id"])
@@ -200,7 +200,7 @@ def test_patch_request_outcome(client):
     res = client.patch(f"/api/ai-requests/{out['request_id']}", json={"outcome": "CANCELLED"})
     assert res.status_code == 200 and res.json()["outcome"] == "CANCELLED"
     assert client.patch("/api/ai-requests/999", json={"outcome": "FAILED"}).status_code == 404
-    assert client.patch(f"/api/ai-requests/{out['request_id']}", json={"outcome": "CONFIRMED"}).status_code == 422
+    assert client.patch(f"/api/ai-requests/{out['request_id']}", json={"outcome": "SAVED"}).status_code == 422
 
 
 def test_log_is_newest_first_and_limited(client):

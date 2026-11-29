@@ -215,6 +215,11 @@ export default function EntryForm() {
       account_id: ["account", "entry.needAccount", accountRef],
       category_id: ["category", "entry.needCategory", categoryRef],
     };
+    if (error.code === "not_enough_balance" || error.code === "more_than_due") {
+      setErrors({ amount: errorMessage(error, "entry.saveFailed") });
+      amountRef.current?.focus();
+      return;
+    }
     const fieldError = FIELD_ERRORS[error.field];
     if (fieldError) {
       const [field, key, ref] = fieldError;

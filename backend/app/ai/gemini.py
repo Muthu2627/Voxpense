@@ -32,7 +32,10 @@ log = logging.getLogger("voxpense.ai")
 
 PERIODS = ["today", "yesterday", "week", "prevWeek", "month", "lastMonth", "all"]
 METRICS = ["total_expense", "total_income", "balance", "total_balance", "left", "top_category", "lowest_category",
-           "largest_expense", "smallest_expense", "count"]
+           "largest_expense", "smallest_expense", "count", "top_income_category", "lowest_income_category",
+           "largest_income", "smallest_income"]
+ACCOUNT_TYPES = ["CASH", "BANK", "DEBIT_CARD", "UPI", "CREDIT_CARD", "LOAN", "INVESTMENT", "OTHER"]
+CHAT_TOPICS = ["greeting", "how_are_you", "thanks", "who_are_you", "help", "bye", "praise", "sorry", "date"]
 INTENTS = ["confirm", "cancel", "undo", "close", "list_options"]
 PAGES = ["add", "history", "home", "accounts", "settings"]
 
@@ -121,9 +124,16 @@ TOOLS: list[dict[str, Any]] = [
                                           "lowest_category = which category had the least spending ('lowest', "
                                           "'lesser expense', 'least spent', 'குறைவா'); largest_expense = the "
                                           "single biggest entry; smallest_expense = the single smallest entry, only "
-                                          "when they ask for one entry or transaction; count = how many entries. "
-                                          "Words like less, lesser, lowest, least, minimum, smallest, குறைவு, கம்மி "
-                                          "NEVER mean top_category or largest_expense."},
+                                          "when they ask for one entry or transaction; count = how many entries; "
+                                          "top_income_category = which income source brought the most ('highest "
+                                          "income', 'where did most money come from', 'அதிக வருமானம்'); "
+                                          "lowest_income_category = which income source brought the least ('lowest "
+                                          "income', 'குறைந்த வருமானம்'); largest_income / smallest_income = the single "
+                                          "biggest / smallest income entry ('biggest salary credit', 'பெரிய வரவு'). "
+                                          "When the question is about income, earnings or money received (income, "
+                                          "earned, got, வருமானம், வரவு), use the *_income metrics, never the spending "
+                                          "ones. Words like less, lesser, lowest, least, minimum, smallest, குறைவு, "
+                                          "கம்மி NEVER mean top_category or largest_expense."},
                 "period": {"type": "string", "enum": PERIODS,
                            "description": "week = this week, prevWeek = last week, month = this month, "
                                           "lastMonth = last month. Default month."},
@@ -142,8 +152,10 @@ TOOLS: list[dict[str, Any]] = [
             "type": "object",
             "properties": {
                 "action": {"type": "string", "enum": ["edit", "delete"]},
-                "which": {"type": "string", "enum": ["last", "match"],
-                          "description": "last = the most recently added entry; match = the one fitting find_*."},
+                "which": {"type": "string", "enum": ["last", "match", "shown"],
+                          "description": "last = the most recently added entry; match = the one fitting find_*; "
+                                         "shown = the entry the app just read out ('delete it', 'change it to 300', "
+                                         "'அதை நீக்கு')."},
                 "find_category_id": {"type": "integer"},
                 "find_account_id": {"type": "integer"},
                 "find_amount": {"type": "number"},
@@ -188,8 +200,57 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "create_account",
+        "description": "Add a NEW account (a bank, card, wallet, UPI app or loan) to the book: 'add a bank account "
+                       "called SBI', 'new credit card ICICI, 12000 due', 'புது கணக்கு சேர் இந்தியன் பேங்க்'. Not for "
+                       "money going into an existing account.",
+        "parameters_json_schema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "The account's name as the user said it ('SBI Savings')."},
+                "type": {"type": "string", "enum": ACCOUNT_TYPES,
+                         "description": "BANK for a savings/current account; CREDIT_CARD; DEBIT_CARD; UPI for "
+                                        "GPay/PhonePe/Paytm wallets; CASH for a cash box or purse; LOAN; INVESTMENT."},
+                "opening": {"type": "number",
+                            "description": "Starting balance in rupees; for a credit card or loan, the amount owed."},
+            },
+        },
+    },
+    {
+        "name": "find_entries",
+        "description": "The user wants to hear saved ENTRIES themselves, not a total: 'what was my last entry', "
+                       "'read yesterday's entries', 'when did I last buy milk', 'details of today's petrol', "
+                       "'கடைசி பதிவு என்ன', 'நேத்து என்னென்ன செலவு பண்ணேன்'.",
+        "parameters_json_schema": {
+            "type": "object",
+            "properties": {
+                "which": {"type": "string", "enum": ["last", "all"],
+                          "description": "last = only the newest matching entry ('last entry', 'when did I last'); "
+                                         "all = every matching entry in the period."},
+                "period": {"type": "string", "enum": PERIODS},
+                "date": {"type": "string", "description": "YYYY-MM-DD for one day."},
+                "category_id": {"type": "integer"},
+                "account_id": {"type": "integer"},
+                "type": {"type": "string", "enum": ["EXPENSE", "INCOME"]},
+            },
+        },
+    },
+    {
+        "name": "chat",
+        "description": "Small talk with the assistant, not about recording money: greeting (hi, hello, vanakkam, "
+                       "வணக்கம்), how_are_you (how are you, எப்படி இருக்கீங்க, சௌக்கியமா), thanks (thank you, நன்றி), "
+                       "who_are_you (who are you, your name, நீ யாரு), help (what can you do, how to use this, உதவி), "
+                       "bye (bye, good night, போயிட்டு வரேன்), praise (good job, super, சூப்பர்), sorry (sorry, my "
+                       "mistake, மன்னிக்கவும்), date (what is today's date or day, இன்னைக்கு என்ன தேதி).",
+        "parameters_json_schema": {
+            "type": "object",
+            "properties": {"topic": {"type": "string", "enum": CHAT_TOPICS}},
+            "required": ["topic"],
+        },
+    },
+    {
         "name": "not_understood",
-        "description": "The sentence is noise, off-topic, or has nothing about money.",
+        "description": "The sentence is noise, off-topic, or has nothing about money or the app.",
         "parameters_json_schema": {"type": "object", "properties": {"reason": {"type": "string"}}},
     },
 ]
@@ -234,6 +295,13 @@ def build_instruction(ctx: Context) -> str:
             "Call create_transaction with only the fields this sentence gives or changes. "
             "If it is a yes, no, undo, close or 'what are the options', call control.",
         ]
+    if ctx.focus:
+        lines.append("The entry the app just read out (call it 'shown' in change_transaction when the user says "
+                      "it / that / அதை): " + json.dumps(ctx.focus, ensure_ascii=False))
+    if ctx.new_account is not None:
+        lines.append("The user is adding a new account; the draft so far: " + json.dumps(ctx.new_account, ensure_ascii=False)
+                     + ". If the sentence gives its name, type or starting balance, call create_account with only "
+                       "those fields. A yes / no is control.")
     if ctx.history:
         turns = [f"{h.get('role', 'user')}: {h.get('text', '')}" for h in ctx.history[-6:]]
         lines.append("Conversation so far:\n" + "\n".join(turns))
@@ -287,8 +355,9 @@ def to_tool_call(name: str, args: dict[str, Any] | None) -> ToolCall | None:
                 if args.get(k) not in (None, "")}
         new = {k[4:]: args[k] for k in ("new_amount", "new_account_id", "new_category_id", "new_date", "new_note")
                if args.get(k) not in (None, "")}
+        which = args.get("which") if args.get("which") in ("last", "shown") else "match"
         return ToolCall("change_transaction", {"action": args["action"],
-                                               "which": "last" if args.get("which") == "last" else "match",
+                                               "which": which,
                                                "find": find, "changes": new})
     if name == "app_action":
         if args.get("action") == "set_language" and args.get("language") in ("en", "ta"):
@@ -298,6 +367,32 @@ def to_tool_call(name: str, args: dict[str, Any] | None) -> ToolCall | None:
         return None
     if name == "control":
         return ToolCall("control", {"intent": args["intent"]}) if args.get("intent") in INTENTS else None
+    if name == "create_account":
+        out = {}
+        if args.get("name"):
+            out["name"] = str(args["name"]).strip()[:60]
+        if args.get("type") in ACCOUNT_TYPES:
+            out["type"] = args["type"]
+        try:
+            if args.get("opening") is not None and float(args["opening"]) >= 0:
+                out["opening"] = float(args["opening"])
+        except (TypeError, ValueError):
+            pass
+        return ToolCall("create_account", out)
+    if name == "find_entries":
+        out = {"which": args.get("which") if args.get("which") in ("last", "all") else "all"}
+        if args.get("period") in PERIODS:
+            out["period"] = args["period"]
+        if args.get("date") and re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(args["date"])):
+            out["date"] = str(args["date"])
+        for key in ("category_id", "account_id"):
+            if _int(args.get(key)) is not None:
+                out[key] = _int(args[key])
+        if args.get("type") in ("EXPENSE", "INCOME"):
+            out["type"] = args["type"]
+        return ToolCall("find_entries", out)
+    if name == "chat":
+        return ToolCall("chat", {"topic": args.get("topic") if args.get("topic") in CHAT_TOPICS else "greeting"})
     if name == "fetch_report":
         return ToolCall("fetch_report", {
             "metric": args.get("metric") if args.get("metric") in METRICS else "total_expense",

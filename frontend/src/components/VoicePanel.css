@@ -345,3 +345,16 @@
 
 /* "default account", "you said …" under a filled-in value */
 .vcard-note { display: block; font-weight: 400; font-size: 0.8125rem; color: var(--ink-2); }
+
+/* entries read out in an answer ("what was my last entry?") */
+.vp-entries { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.vp-entries li { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.vp-entry-main { min-width: 0; overflow-wrap: anywhere; }
+.vp-entry-amt { font-weight: 600; white-space: nowrap; }
+.vp-entry-amt.income { color: var(--income, inherit); }
+.vp-entry-amt.expense { color: var(--expense, inherit); }
+
+/* Recording for the server (Firefox, Brave): no live words, so the button shows the voice level */
+.mic-btn.rec { box-shadow: 0 0 0 calc(3px + var(--level, 0) * 14px) rgba(217, 154, 0, 0.35); transition: box-shadow 80ms linear; }
+.voice-status.is-recording .dot { background: #d99a00; }
+.voice-status.is-transcribing .dot { background: var(--accent, #1a39bf); }

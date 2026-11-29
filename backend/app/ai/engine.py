@@ -24,8 +24,12 @@ from typing import Any, Literal, Protocol
 # create_many: several entries in one sentence, args {"items": [create_transaction args, ...]}
 # control: yes / no / undo / close / list_options said in words, args {"intent": ...}
 # change_transaction: edit or delete a saved entry, args {"action", "which", "find", "changes"}
+# chat: small talk ("how are you", "thank you", "what can you do"), args {"topic": ...}
+# create_account: a new account, args {"name", "type", "opening"} (any may be missing)
+# find_entries: read saved entries out, args {"which": "last"|"all", "period", "date", "category_id",
+#               "account_id", "type"}
 ToolName = Literal["create_transaction", "create_many", "fetch_report", "control", "change_transaction",
-                   "ask_followup"]
+                   "ask_followup", "chat", "create_account", "find_entries"]
 
 
 @dataclass
@@ -62,6 +66,11 @@ class Context:
     pending_items: list[dict[str, Any]] | None = None
     # Earlier turns: [{"role": "user"|"assistant", "text": "..."}]
     history: list[dict[str, str]] = field(default_factory=list)
+    # The entry the last answer was about ({id, type, amount, category_id, ...}), so
+    # "delete it" / "change it to 300" know which one.
+    focus: dict[str, Any] | None = None
+    # An account being added by voice: {"name", "type", "opening"}.
+    new_account: dict[str, Any] | None = None
 
 
 @dataclass

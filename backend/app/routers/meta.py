@@ -12,6 +12,7 @@ from ..db import get_db
 from ..ledger import accounts_with_balances
 from ..models import Account, Category
 from ..schemas import CategoryOut, MetaOut
+from .stt import stt_available
 
 router = APIRouter(prefix="/api", tags=["meta"])
 
@@ -30,4 +31,5 @@ def get_meta(db: Session = Depends(get_db)) -> MetaOut:
         default_account_id=default_id,
         ai_engine=get_understander().name,
         gemini_key_set=settings.gemini_key_set,
+        stt_available=stt_available(),
     )
