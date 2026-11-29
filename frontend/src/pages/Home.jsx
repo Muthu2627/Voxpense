@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { getMeta, getSummary } from "../api/index.js";
-import MicIcon from "../assets/svgs/mic.svg?react";
+import VoiceIcon from "../assets/svgs/voice.svg?react";
 import Alert from "../components/Alert.jsx";
 import EntryRow from "../components/EntryRow.jsx";
 import PageLoader from "../components/PageLoader.jsx";
@@ -121,10 +121,12 @@ export default function Home() {
     <div className="home">
       <button type="button" className="say-cta" onClick={openVoice}>
         <span className="mic">
-          <MicIcon />
+          <VoiceIcon />
         </span>
         <span>
-          <strong>{t("home.sayCta")}</strong>
+          <strong>
+            {t("home.sayCta")} <span className="ai-badge">{t("nav.aiBadge")}</span>
+          </strong>
           <em>{t("home.sayExample")}</em>
         </span>
       </button>

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Voxpense">
+  <rect width="64" height="64" rx="16" fill="#1a39bf"/>
+  <path d="M15 22a5 5 0 0 1 5-5h22a4 4 0 0 1 4 4v1" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/>
+  <rect x="13" y="22" width="36" height="26" rx="6" fill="#fff"/>
+  <rect x="36" y="30" width="15" height="10" rx="5" fill="#1a39bf"/>
+  <circle cx="41" cy="35" r="2" fill="#fff"/>
+  <path d="M20 30v10M25 27v16M30 31v8" fill="none" stroke="#1a39bf" stroke-width="3" stroke-linecap="round"/>
+</svg>

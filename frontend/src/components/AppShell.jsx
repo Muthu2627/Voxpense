@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Logo from "../assets/svgs/logo.svg?react";
 import { useTranslation } from "react-i18next";
 import { matchPath, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { ROUTES, SETTINGS, SIDE_NAV, SPEAK, SUB_ROUTES, TAB_BAR } from "../routes.jsx";
@@ -52,12 +53,16 @@ export default function AppShell() {
       <div className="shell">
         <aside className="side">
           <div className="brand">
-            Vox<span>pense</span>
+            <Logo className="brand-logo" aria-hidden="true" />
+            <span className="brand-name">
+              Vox<span>pense</span>
+            </span>
           </div>
 
           <button type="button" className={`side-speak${voiceOpen ? " active" : ""}`} onClick={openVoice}>
             <span className="mic">
               <SPEAK.Icon />
+              <span className="ai-badge">{t("nav.aiBadge")}</span>
             </span>
             <strong>{t(SPEAK.label)}</strong>
           </button>
@@ -74,7 +79,10 @@ export default function AppShell() {
 
         <div className="content">
           <header className="topbar">
-            <h1>{current && current.id !== "speak" ? t(current.title) : "Voxpense"}</h1>
+            <div className="topbar-title">
+              <Logo className="topbar-logo" aria-hidden="true" />
+              <h1>{current && current.id !== "speak" ? t(current.title) : "Voxpense"}</h1>
+            </div>
             <NavLink to={SETTINGS.path} className="topbar-btn" aria-label={t(SETTINGS.label)}>
               <SETTINGS.Icon />
             </NavLink>
@@ -86,7 +94,7 @@ export default function AppShell() {
         </div>
 
         <nav className="tabbar" aria-label={t("nav.main")}>
-          {TAB_BAR.map(({ id, path, label, Icon }) =>
+          {TAB_BAR.map(({ id, path, label, shortLabel, Icon }) =>
             id === "speak" ? (
               <button
                 key={id}
@@ -97,8 +105,12 @@ export default function AppShell() {
               >
                 <span className="orb">
                   <Icon />
+                  <span className="ai-badge" aria-hidden="true">
+                    {t("nav.aiBadge")}
+                  </span>
                 </span>
-                {t(label)}
+                <span aria-hidden="true">{t(shortLabel ?? label)}</span>
+                <span className="sr-only">{t(label)}</span>
               </button>
             ) : (
               <NavLink key={id} to={path} end={path === "/"} className="tab">

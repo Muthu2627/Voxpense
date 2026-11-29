@@ -2,7 +2,7 @@
 // icon is inlined and follows the text colour of the tab it sits in.
 import HomeIcon from "./assets/svgs/home.svg?react";
 import ListIcon from "./assets/svgs/list.svg?react";
-import MicIcon from "./assets/svgs/mic.svg?react";
+import VoiceIcon from "./assets/svgs/voice.svg?react"; // Talk to Vox
 import PlusIcon from "./assets/svgs/plus.svg?react";
 import WalletIcon from "./assets/svgs/wallet.svg?react";
 import GearIcon from "./assets/svgs/gear.svg?react";
@@ -20,7 +20,7 @@ import Settings from "./pages/Settings.jsx";
 export const ROUTES = [
   { id: "home", path: "/", label: "nav.home", title: "nav.home", Icon: HomeIcon, Page: Home },
   { id: "entries", path: "/entries", label: "nav.entries", title: "nav.entries", Icon: ListIcon, Page: Entries },
-  { id: "speak", path: "/speak", label: "nav.speak", title: "nav.speak", Icon: MicIcon, Page: Speak },
+  { id: "speak", path: "/speak", label: "nav.speak", shortLabel: "nav.speakShort", title: "nav.speak", Icon: VoiceIcon, Page: Speak },
   { id: "add", path: "/add", label: "nav.add", title: "nav.addEntry", Icon: PlusIcon, Page: EntryForm },
   { id: "accounts", path: "/accounts", label: "nav.accounts", title: "nav.accounts", Icon: WalletIcon, Page: Accounts },
   { id: "settings", path: "/settings", label: "nav.settings", title: "nav.settings", Icon: GearIcon, Page: Settings },

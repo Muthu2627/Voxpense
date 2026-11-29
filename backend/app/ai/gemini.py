@@ -173,7 +173,7 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "app_action",
         "description": "The user asks the app to do something rather than record money: open a page "
-                       "('open the form', 'படிவத்தைத் திற', 'show history', 'பதிவுகளைக் காட்டு', 'go home', "
+                       "('open the form', 'படிவத்தைத் திற', 'show history', 'show transactions', 'பதிவுகளைக் காட்டு', 'go home', "
                        "'open accounts', 'settings') or change the app language ('switch to English', "
                        "'தமிழ்ல பேசு', 'change language to Tamil').",
         "parameters_json_schema": {
@@ -181,7 +181,7 @@ TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "action": {"type": "string", "enum": ["open", "set_language"]},
                 "page": {"type": "string", "enum": PAGES,
-                         "description": "add = the form to add an entry; history = the list of entries."},
+                         "description": "add = the form to add an entry; history = the list of entries (the Transactions page)."},
                 "language": {"type": "string", "enum": ["en", "ta"]},
             },
             "required": ["action"],

@@ -82,6 +82,20 @@ button { cursor: pointer; }
   font-weight: 700;
 }
 
+.topbar-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.topbar-logo { flex: none; width: 32px; height: 32px; }
+
+/* the sidebar already shows the logo on wide screens */
+@media (min-width: 900px) {
+  .topbar-logo { display: none; }
+}
+
 .topbar-btn {
   flex: none;
   display: grid;
@@ -169,12 +183,47 @@ main {
   border-radius: 50%;
   background: var(--accent);
   color: var(--on-accent);
-  box-shadow: 0 0 0 6px var(--surface), 0 -1px 0 6px var(--line);
+  box-shadow: 0 0 0 5px var(--surface), 0 0 0 10px var(--accent-soft); /* always-on halo: the main feature */
 }
 
 .tab-speak .orb svg { width: 34px; height: 34px; }
 
 .tab-speak.active { color: var(--accent); }
+
+/* Talk to Vox stands out: blue label on phones, and a soft ring that keeps
+   pulsing out of the mic until the panel is open. */
+.tab-speak { color: var(--accent); }
+
+.tab-speak .orb,
+.side-speak .mic {
+  position: relative;
+  --ring: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.side-speak .mic { --ring: rgba(255, 255, 255, 0.6); }
+
+.tab-speak .orb::after,
+.side-speak .mic::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  animation: vox-ring 2.4s ease-out infinite;
+}
+
+.tab-speak.active .orb::after,
+.side-speak.active .mic::after { animation: none; }
+
+@keyframes vox-ring {
+  0% { box-shadow: 0 0 0 0 var(--ring); }
+  70%, 100% { box-shadow: 0 0 0 14px transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-speak .orb::after,
+  .side-speak .mic::after { animation: none; }
+}
 
 /* ---------- sidebar (desktop) ---------- */
 .brand {
@@ -184,7 +233,15 @@ main {
   letter-spacing: -0.01em;
 }
 
-.brand span { color: var(--accent); }
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.brand-logo { flex: none; width: 40px; height: 40px; }
+
+.brand-name span { color: var(--accent); }
 
 .side-speak {
   display: flex;
@@ -201,16 +258,18 @@ main {
   flex: none;
   display: grid;
   place-items: center;
-  width: 46px;
-  height: 46px;
+  width: 54px;
+  height: 54px;
   border-radius: 50%;
   background: var(--on-accent);
   color: var(--accent);
 }
 
-.side-speak .mic svg { width: 26px; height: 26px; }
+.side-speak .mic svg { width: 30px; height: 30px; }
 
-.side-speak strong { font-size: 1rem; }
+.side-speak { min-height: 84px; gap: 14px; box-shadow: 0 0 0 4px var(--accent-soft); }
+
+.side-speak strong { font-size: 1.375rem; line-height: 1.2; min-width: 0; }
 
 .side-speak.active {
   box-shadow: 0 0 0 3px var(--surface), 0 0 0 6px var(--accent);
@@ -1284,11 +1343,13 @@ a.acc-row:hover { background: var(--sunk); }
   display: flex;
   align-items: center;
   gap: 14px;
-  min-height: 72px;
-  padding: 12px 16px;
+  min-height: 88px;
+  padding: 16px 18px;
   border: 2px solid var(--accent);
-  border-radius: 18px;
-  background: var(--accent-soft);
+  border-radius: 20px;
+  background: var(--accent); /* the main feature: the one solid blue card on Home */
+  color: var(--on-accent);
+  box-shadow: 0 0 0 4px var(--accent-soft);
 }
 
 .say-cta .mic {
@@ -1297,26 +1358,29 @@ a.acc-row:hover { background: var(--sunk); }
   place-items: center;
   width: 48px;
   height: 48px;
+  width: 56px;
+  height: 56px;
   border-radius: 50%;
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--on-accent);
+  color: var(--accent);
 }
 
 .say-cta .mic svg {
-  width: 26px;
-  height: 26px;
+  width: 30px;
+  height: 30px;
 }
 
 .say-cta strong {
   display: block;
-  font-size: 1.0625rem;
+  font-size: 1.25rem;
 }
 
 .say-cta em {
   display: block;
   font-size: 0.875rem;
   font-style: normal;
-  color: var(--ink-2);
+  color: var(--on-accent);
+  opacity: 0.9;
 }
 
 /* spent / income / left in one row, a little larger than on History */
@@ -1437,3 +1501,34 @@ button.say-cta {
 
 button.tab { background: none; text-align: center; }
 button.say-cta { border: 2px solid var(--accent); }
+
+/* ---------- "AI" highlight label on Talk to Vox ---------- */
+.ai-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #ffd34d; /* warm yellow: the one label that stands out on the blue */
+  color: #3d2c00;
+  font-size: 0.6875rem;
+  font-weight: 800;
+  line-height: 1.3;
+  letter-spacing: 0.04em;
+  vertical-align: 2px;
+}
+
+/* on the mic circles it sits on the top-right edge */
+.tab-speak .orb .ai-badge,
+.side-speak .mic .ai-badge {
+  position: absolute;
+  top: -4px;
+  right: -8px;
+  margin: 0;
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
+.side-speak .mic .ai-badge {
+  top: -6px;
+  right: -10px;
+  box-shadow: 0 0 0 2px var(--accent);
+}

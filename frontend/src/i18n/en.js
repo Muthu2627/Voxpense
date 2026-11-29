@@ -1,5 +1,5 @@
 // English text. Keys are grouped by screen; {{name}} is filled in by the code.
-// Wording: one money record is a "transaction"; the list of them is "History".
+// Wording: one money record is a "transaction"; the list of them is "Transactions".
 // (The code and the addresses still say "entry" / "/entries".)
 const en = {
   common: {
@@ -29,10 +29,12 @@ const en = {
   nav: {
     main: "Main",
     home: "Home",
-    entries: "History",
-    speak: "Speak",
+    entries: "Transactions",
+    speak: "Talk to Vox",
+    speakShort: "Vox",
+    aiBadge: "AI", // highlight label on Talk to Vox, the main feature // under the mic in the phone tab bar, where "Talk to Vox" wraps
     add: "Add",
-    addEntry: "Add expense or income",
+    addEntry: "Add transaction",
     accounts: "Accounts",
     settings: "Settings",
     editEntry: "Edit transaction",
@@ -90,7 +92,7 @@ const en = {
     deleteFailed: "Couldn't delete the transaction. Please try again.",
     loadFailed: "Couldn't load accounts and categories. Please reload the page.",
     missing: "This transaction doesn't exist any more.",
-    backToEntries: "Back to history",
+    backToEntries: "Back to transactions",
     deleteTitle: "Delete this transaction?",
     deleteExpense: "Are you sure you want to delete this expense of <b>{{amount}}</b>{{category}}? This can't be undone.",
     deleteIncome: "Are you sure you want to delete this income of <b>{{amount}}</b>{{category}}? This can't be undone.",
@@ -117,7 +119,7 @@ const en = {
   },
   home: {
     sayCta: "Tap and speak",
-    sayExample: "“Lunch, 200 rupees, cash”",
+    sayExample: "Say an expense or ask a question",
     spent: "Spent",
     byCategory: "Spending by category",
     byAccount: "Spending by account",
@@ -130,7 +132,7 @@ const en = {
     manage: "Manage",
     recent: "Recent transactions",
     seeAll: "See all",
-    noEntries: "No transactions yet. Add one with Speak or Add.",
+    noEntries: "No transactions yet. Add one with Talk to Vox or Add.",
     loadFailed: "Couldn't load your summary. Please reload the page.",
   },
   accounts: {
@@ -186,7 +188,7 @@ const en = {
     INVESTMENT: "Investment",
   },
   voice: {
-    title: "Talk to Voxpense",
+    title: "Talk to Vox",
     close: "Close",
     status: {
       ready: "Ready",
@@ -239,7 +241,7 @@ const en = {
     undone: "Removed. Nothing was saved.",
     undoneEdit: "Changed back to how it was.",
     undoneDelete: "Brought it back.",
-    undoLate: "Nothing to undo now. To remove an older entry, say \"delete the last entry\", or open History.",
+    undoLate: "Nothing to undo now. To remove an older entry, say \"delete the last entry\", or open Transactions.",
     cancelled: "Cancelled. Nothing was saved.",
     saveFailed: "Couldn't save it. Please try again.",
     offline: "The server could not be reached. Please try again.",
@@ -253,7 +255,7 @@ const en = {
     balance: "Balance",
     owed: "Owed",
     you: "You",
-    voxpense: "Voxpense",
+    voxpense: "Vox",
     micNetwork: "Speech recognition needs the internet. Check the connection, or type here.",
     confirmAgain: "Shall I save it? Say yes or no, or tap a button.",
     unusualShort: "One amount is much more than usual. Please check.",
@@ -284,7 +286,7 @@ const en = {
     seconds: "{{s}} s",
     recent: "Latest {{count}}",
     refresh: "Refresh",
-    empty: "No voice requests yet. Tap Speak to try it.",
+    empty: "No voice requests yet. Tap Talk to Vox to try it.",
     loadFailed: "Couldn't load the usage log. Please try again.",
     voice: "Voice",
     typed: "Typed",
