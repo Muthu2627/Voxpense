@@ -116,6 +116,15 @@ def say_date(d: date, today: date, lang: str) -> str:
     return f"{d.day} {d.strftime('%B')}"
 
 
+def say_range(start: date, end: date, today: date, lang: str) -> str:
+    """'on 14 November' / 'from 12 November to 20 November'; Tamil: 'நவம்பர் 14 அன்று' / 'நவம்பர் 12 முதல் நவம்பர் 20 வரை'."""
+    if start == end:
+        return f"{say_date(start, today, lang)} அன்று" if lang == "ta" else f"on {say_date(start, today, lang)}"
+    if lang == "ta":
+        return f"{say_date(start, today, lang)} முதல் {say_date(end, today, lang)} வரை"
+    return f"from {say_date(start, today, lang)} to {say_date(end, today, lang)}"
+
+
 _TA_DAYS = ["திங்கள்", "செவ்வாய்", "புதன்", "வியாழன்", "வெள்ளி", "சனி", "ஞாயிறு"]
 
 

@@ -25,6 +25,7 @@ from __future__ import annotations
 import re
 from datetime import timedelta
 from difflib import SequenceMatcher
+from functools import lru_cache
 
 from . import lexicon as lx
 from .engine import Context, ToolCall
@@ -42,7 +43,7 @@ def _is_ta(word: str) -> bool:
 
 
 def normalise(text: str) -> str:
-    s = text.lower()
+    s = text.lower().replace("&", " and ")
     s = s.replace("₹", " rs ").replace("rs.", " rs ").replace("/-", " rs ")
     s = re.sub(r"(?<=\d),(?=\d)", "", s)  # 1,00,000 -> 100000
     s = re.sub(r"(?<=\d)(?=[^\d\s.,])|(?<=[^\d\s.,])(?=\d)", " ", s)  # 200ரூபாய், rs500, 2k
@@ -183,6 +184,10 @@ def pick_amount(tokens: list[str], numbers: list[dict]) -> dict | None:
         before = tokens[num["start"] - 1] if num["start"] > 0 else ""
         if after in lx.RUPEE_WORDS or before in ("rs", "inr") or after.startswith("ரூபா") or after.startswith("ரூ"):
             marked.append(num)
+        elif (after in _DAY_MARK or _month_of(after) or _month_of(before)) and num["value"] <= 31:
+            continue
+        elif _range_day(tokens, num):
+            continue
         elif after in _TIME_AFTER and num["value"] > 31:
             plain.append(num)  # "300 day before yesterday"
         elif after in lx.NOT_MONEY_AFTER or any(after.startswith(w) for w in ("கிலோ", "லிட்டர்", "பாக்கெட்", "மணி", "பேர")):
@@ -211,10 +216,16 @@ def _ta_stem(word: str) -> str:
     return word.rstrip("்ு") if len(word) > 3 else word
 
 
+@lru_cache(maxsize=20000)
+def _kw_parts(kw: str) -> tuple[str, ...]:
+    """A keyword split the same way as what was said ("Food & dining" -> food and dining)."""
+    return tuple(normalise(kw).split())
+
+
 def find_word(tokens: list[str], kw: str) -> tuple[int, int] | None:
     """Where keyword `kw` (one or more words) is said, as a token span. English allows a
     plural s; Tamil matches by the word's start (case endings)."""
-    parts = kw.lower().split()
+    parts = _kw_parts(kw)
     if not parts:
         return None
     k = len(parts)
@@ -374,11 +385,107 @@ _WEEKDAYS = {"monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3, "friday":
              "திங்கள்": 0, "செவ்வாய்": 1, "புதன்": 2, "வியாழன்": 3, "வெள்ளி": 4, "சனி": 5, "ஞாயிறு": 6}
 
 
+_MONTHS = {
+    "january": 1, "jan": 1, "february": 2, "feb": 2, "march": 3, "mar": 3, "april": 4, "apr": 4, "may": 5,
+    "june": 6, "jun": 6, "july": 7, "jul": 7, "august": 8, "aug": 8, "september": 9, "sep": 9, "sept": 9,
+    "october": 10, "oct": 10, "november": 11, "nov": 11, "december": 12, "dec": 12,
+    "ஜனவரி": 1, "பிப்ரவரி": 2, "மார்ச்": 3, "ஏப்ரல்": 4, "மே": 5, "ஜூன்": 6, "ஜூலை": 7, "ஆகஸ்ட்": 8,
+    "செப்டம்பர்": 9, "அக்டோபர்": 10, "நவம்பர்": 11, "டிசம்பர்": 12,
+}
+# words right after a day number that make it a date: "14th", "14ஆம் தேதி", "7-ஆ தேதிக்கு"
+_DAY_MARK = {"st", "nd", "rd", "th", "ஆம்", "ம்", "ஆ", "வது", "ஆவது", "தேதி", "தேதிக்கு", "தேதியில", "தேதியன்று",
+             "தேதில", "தேதியில்", "date", "தேதியிலிருந்து"}
+
+
+_RANGE_WORDS = {"to", "till", "until", "through", "upto", "முதல்", "இருந்து", "லிருந்து", "ல்இருந்து", "தொடங்கி"}
+
+
+def _range_day(tokens: list[str], num: dict) -> bool:
+    """A small number joined to another small number by a range word ("12 முதல் 20")."""
+    before = tokens[num["start"] - 1] if num["start"] > 0 else ""
+    after = tokens[num["end"]] if num["end"] < len(tokens) else ""
+    if num["value"] > 31:
+        return False
+    if after in _RANGE_WORDS and num["end"] + 1 < len(tokens):
+        nxt = _token_number(tokens[num["end"] + 1], None)
+        return bool(nxt and nxt[1] <= 31)
+    if before in _RANGE_WORDS and num["start"] >= 2:
+        prv = _token_number(tokens[num["start"] - 2], None)
+        return bool(prv and prv[1] <= 31)
+    return False
+
+
+def _month_of(token: str) -> int | None:
+    if token in _MONTHS:
+        return _MONTHS[token]
+    if _is_ta(token):  # Tamil month with a case ending: நவம்பர்ல, நவம்பர் மாசம்
+        for word, month in _MONTHS.items():
+            if _is_ta(word) and len(word) >= 3 and token.startswith(word.rstrip("்")):
+                return month
+    return None
+
+
+def day_dates(tokens: list[str], ctx: Context) -> list[tuple[object, int, int]]:
+    """Dates said by day number, as (date, start, end) token spans, in the order said:
+    "14th", "on the 14th of november", "november 12", "14ஆம் தேதி", "நம்பர் 7-ஆ தேதிக்கு",
+    "12 to 20 november" (the month said once covers both). Without a month: this month,
+    or last month if that day hasn't come yet."""
+    from datetime import date as _date
+
+    found = []
+    for num in find_numbers(tokens):
+        day = num["value"]
+        if not float(day).is_integer() or not 1 <= day <= 31:
+            continue
+        nxt = tokens[num["end"]] if num["end"] < len(tokens) else ""
+        nxt2 = tokens[num["end"] + 1] if num["end"] + 1 < len(tokens) else ""
+        prev = tokens[num["start"] - 1] if num["start"] > 0 else ""
+        month = _month_of(nxt) or (_month_of(nxt2) if nxt in _DAY_MARK or nxt == "of" else None) or _month_of(prev)
+        if not (month or nxt in _DAY_MARK or nxt.startswith("தேதி")):
+            continue
+        end = num["end"] + (1 if nxt in _DAY_MARK or _month_of(nxt) else 0)
+        found.append([int(day), month, num["start"], end])
+    # "12 முதல் 20 வரை", "from 12 to 20": two small numbers joined by a range word
+    nums = [n for n in find_numbers(tokens) if float(n["value"]).is_integer() and 1 <= n["value"] <= 31]
+    marked = {f[2] for f in found}
+    for a, b in zip(nums, nums[1:]):
+        between = tokens[a["end"]:b["start"]]
+        if len(between) == 1 and between[0] in _RANGE_WORDS:
+            for n in (a, b):
+                if n["start"] not in marked:
+                    found.append([int(n["value"]), None, n["start"], n["end"]])
+                    marked.add(n["start"])
+    found.sort(key=lambda f: f[2])
+    # "12 to 20 november": a month said once covers the other day too
+    months = [f[1] for f in found if f[1]]
+    out = []
+    for day, month, start, end in found:
+        month = month or (months[-1] if months else None)
+        year = ctx.today.year
+        if month is None:
+            month = ctx.today.month
+            if day > ctx.today.day:  # that day hasn't come this month: last month
+                month -= 1
+                if month == 0:
+                    month, year = 12, year - 1
+        try:
+            d = _date(year, month, day)
+        except ValueError:
+            continue
+        if d > ctx.today:
+            d = d.replace(year=d.year - 1)
+        out.append((d, start, end))
+    return out
+
+
 def entry_date(s: str, ctx: Context):
     if _re(s, _DAY_BEFORE):
         return ctx.today - timedelta(days=2)
     if _re(s, _YESTERDAY):
         return ctx.today - timedelta(days=1)
+    days = day_dates(s.split(), ctx)
+    if len(days) == 1:
+        return days[0][0]
     for word, wd in _WEEKDAYS.items():
         if re.search(rf"\b(on|last) {word}\b" if word.isascii() else word, s):
             back = (ctx.today.weekday() - wd) % 7 or 7
@@ -418,7 +525,7 @@ _CONTROL = [
     ("close", ["close", "exit", "quit", "thats all", "that is all", "close it", "close the panel", "close this",
                "stop listening", "done for now", "im done", "i am done", "nothing else", "no more",
                "மூடு", "மூடிடு", "மூடுங்க", "போதும்", "அவ்வளவுதான்", "அவ்ளோதான்", "அவ்வளவு தான்", "முடிஞ்சது",
-               "முடிச்சாச்சு", "வேற ஒன்னும் இல்ல", "அவ்ளோ தான்", "அவ்வளவு தான்", "moodu", "close பண்ணு"]),
+               "முடிச்சாச்சு", "வேற ஒன்னும் இல்ல", "அவ்ளோ தான்", "அவ்வளவு தான்", "க்ளோஸ்", "குளோஸ்", "க்ளோஸ் பண்ணு", "moodu", "close பண்ணு"]),
     ("list_options", ["list", "options", "choices", "what are the options", "what are the choices", "read the choices",
                       "read the options", "list them", "list the options", "what can i choose", "tell me the options",
                       "which ones are there", "read them out", "what categories", "which categories",
@@ -430,7 +537,7 @@ _CONTROL = [
                 "no thanks", "dont add", "no dont", "cancel that",
                 "வேண்டாம்", "வேணாம்", "வேண்டா", "இல்லை", "இல்ல", "ரத்து", "ரத்து பண்ணு", "விடு", "விட்டுடு", "விட்டுரு",
                 "தேவையில்லை", "தேவை இல்லை", "கேன்சல்", "வேண்டாம்ப்பா", "சேவ் பண்ணாத", "போடாத", "வேணா", "venam",
-                "vendam", "venaam", "illa", "illai", "cancel பண்ணு"]),
+                "vendam", "venaam", "illa", "illai", "cancel பண்ணு", "நோ"]),
     ("confirm", ["yes", "yeah", "yep", "yup", "ya", "yes please", "ok", "okay", "okey", "save", "save it", "confirm",
                  "correct", "sure", "done", "right", "thats right", "that is right", "go ahead", "fine", "add it",
                  "do it", "proceed", "please save", "perfect", "all good", "looks good", "absolutely", "of course",
@@ -449,7 +556,8 @@ def _find_exactish(words: list[str], phrase: str):
     parts = phrase.split()
     k = len(parts)
     for i in range(len(words) - k + 1):
-        if all(words[i + j] == q or (j == k - 1 and words[i + j] in (q + "ங்க", q + "ப்பா", q + "டா", q + "ம்மா"))
+        if all(words[i + j] == q or (j == k - 1 and words[i + j] in (q + "ங்க", q + "ப்பா", q + "டா", q + "ம்மா",
+                                                                    q + "தான்", q + "ங்கோ"))
                for j, q in enumerate(parts)):
             return i, i + k
     return None
@@ -528,7 +636,7 @@ _LANG_VERB = r"\b(switch|change|speak|talk|reply|use|set|answer|language|in)\b|�
 _QUESTION = (r"\b(how much|how many|what|whats|which|where|when|tell me|show me|check|did i|do i|have i|is there|"
              r"is my|am i|total|balance|give me|let me know|find|any|number of|minus)\b|\?|"
              r"எவ்வளவு|எவ்ளோ|எவ்ளவு|எவ்வளோ|எத்தனை|எது|எதுக்கு|எதுல|எதற்கு|என்ன|எங்க|எப்போ|சொல்லு|சொல்லுங்க|காட்டு|"
-             r"மொத்தம்|இருப்பு|பேலன்ஸ்|ஆச்சா|இருக்கா|இருக்கு\b|எவ்வள")
+             r"மொத்தம்|மொத்த|மொட்ட|இருப்பு|பேலன்ஸ்|ஆச்சா|இருக்கா|இருக்கு\b|எவ்வள")
 # A question must be about money to be answered from the ledger ("cricket score என்ன" is not).
 _MONEY_Q = (r"\bhow much\b|\b(receive|payment|payments|minus|cheapest|costliest|spend|spent|spending|expense|expenses|paid|pay|cost|income|earn|earned|earning|received|got|credited|"
             r"credit|salary|balance|money|rupees|cash|bank|card|account|accounts|saved|save|savings|left|entries|entry|"
@@ -584,7 +692,9 @@ _SPLIT = re.compile(r"[,;]| and then | and also | and | also | then | plus | ம
 
 _NEW_ACCOUNT = (r"\b(new|another)\b.*\b(account|wallet|credit card|debit card)\b|"
                 r"\b(add|create|open|start|make)\b (a |an |one |my )?(new )?(\w+ ){0,2}(account|wallet)\b|"
-                r"\baccount (called|named)\b|"
+                r"\baccount (called|named)\b|\baccount (create|open|add)|"
+                r"(புதுசா|புதிதா|புதிதாக|புதிய|புது) (ஒரு )?(கணக்கு|அக்கவுண்ட்|account|கார்டு|card)|"
+                r"(கணக்கு|அக்கவுண்ட்|account) (கிரியேட்|create|ஓபன்|உருவாக்கு)|"
                 r"புது ?(கணக்கு|அக்கவுண்ட்|account|கார்டு|card)|புதிய ?(கணக்கு|அக்கவுண்ட்)|"
                 r"(கணக்கு|அக்கவுண்ட்|account)(ஐ|ை)? ?(சேர்|திற|ஓபன்|open|add|உருவாக்கு)")
 _ACCOUNT_TYPES = [
@@ -605,6 +715,8 @@ _NAME_STOP = {
     "உருவாக்கு", "பெயர்", "பேர்", "பேரு", "ஒரு", "இருப்பு", "தொடக்க", "ரூபாய்", "கார்டு", "வங்கி", "பேங்க்", "கடன்",
     "கிரெடிட்", "டெபிட்", "என்", "எனக்கு", "வேணும்", "வேண்டும்", "அதுக்கு", "அதுக்கு", "வை", "வைங்க", "னு", "என்று",
     "ஆக", "யுபிஐ", "ரொக்கம்", "கேஷ்", "account-ஐ", "கணக்கை", "அக்கவுண்டை", "ஐ", "புதுசா", "புதுசு", "ஒண்ணு",
+    "கிரியேட்", "create", "pannu", "pannane", "pannunga", "panni", "podu", "or", "so", "and", "then", "okay", "ok",
+    "சேர்த்து", "சேர்த்துடு", "பண்ணிடு", "பண்ணுங்க", "புதிதாக", "புதிதா", "புதிய", "ஓபனிங்", "opening", "பேலன்ஸ்",
 }
 
 
@@ -648,7 +760,9 @@ _WHEN = r"\bwhen (did|was|have)\b|எப்போ|எப்ப\b|என்னை
 _LIST = (r"\b(list|read|tell me|show|give me|say)\b.*\b(entries|transactions|expenses|records|payments|spendings|"
          r"incomes)\b|\bwhat (are|were) (my|the)\b.*\b(entries|transactions)\b|\bdetails?\b|\bwhat all did i\b|"
          r"\bwhat did i (buy|spend on|pay for) (today|yesterday)\b|"
-         r"பதிவுகள் (என்ன|சொல்லு|படி)|என்னென்ன செலவு|என்ன என்ன செலவு|என்னென்ன பதிவு|என்னென்ன வாங்கின|விவரம்|டீடெயில்")
+         r"பதிவுகள் (என்ன|சொல்லு|படி)|என்னென்ன செலவு|என்ன என்ன செலவு|என்னென்ன பதிவு|என்னென்ன வாங்கின|விவரம்|டீடெயில்|"
+         r"எல்லாத்தையும் சொல்லு|எல்லாத்தையும் காட்டு|எல்லாம் சொல்லு|எல்லா செலவும்|எல்லா பதிவும்|"
+         r"\b(list|tell|show) (me )?(all|every)\b")
 _FOCUS_REF = r"\b(it|that|this|that one|this one|that entry|this entry)\b|அதை|அத\b|இதை|அந்தப் பதிவ|அந்த பதிவ"
 
 
@@ -865,7 +979,10 @@ class RuleBasedParser:
         last = _re(s, _FIND_LAST) or _re(s, _WHEN)
         args = {"which": "last" if last else "all"}
         period = period_said(s)
-        if period and period != "all":
+        days = [d for d, _, _ in day_dates(s.split(), ctx)]
+        if len(days) == 1:
+            args["date"] = days[0].isoformat()
+        elif period and period != "all":
             args["period"] = period
         if category:
             args["category_id"] = category.id
@@ -920,12 +1037,16 @@ class RuleBasedParser:
             cat_ok = False
         if cat_ok and metric in ("total_income", "largest_income", "smallest_income") and category.kind != "INCOME":
             cat_ok = False
-        return ToolCall("fetch_report", {
+        args = {
             "metric": metric,
             "period": "month" if metric in ("balance", "total_balance") else period_of(s),
             "account_id": account.id if account and metric != "total_balance" else None,
             "category_id": category.id if cat_ok else None,
-        })
+        }
+        days = [d for d, _, _ in day_dates(tokens, ctx)]
+        if days and metric not in ("balance", "total_balance"):
+            args.update(period="custom", from_date=min(days).isoformat(), to_date=max(days).isoformat())
+        return ToolCall("fetch_report", args)
 
     # --- changing a saved entry --------------------------------------------------------
 

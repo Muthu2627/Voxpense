@@ -117,7 +117,73 @@ export function tamilWord(word) {
   return soundOut(word);
 }
 
-/** Replace every English word in `text` with its Tamil-letter sound; Tamil stays as it is. */
+// ---------- numbers in Tamil words (same rules as tamil_words in backend templates.py) ----------
+// The bundled voice can't read digits, so dates ("நவம்பர் 15"), "30 வினாடிக்குள்", counts and
+// ₹ amounts were skipped. 250 -> இருநூற்று ஐம்பது, 1500 -> ஆயிரத்து ஐநூறு, 150000 -> ஒரு லட்சத்து ஐம்பது ஆயிரம்.
+
+const TA_ONES = ["", "ஒன்று", "இரண்டு", "மூன்று", "நான்கு", "ஐந்து", "ஆறு", "ஏழு", "எட்டு", "ஒன்பது", "பத்து",
+  "பதினொன்று", "பன்னிரண்டு", "பதின்மூன்று", "பதினான்கு", "பதினைந்து", "பதினாறு", "பதினேழு", "பதினெட்டு", "பத்தொன்பது"];
+const TA_TENS = ["", "", "இருபது", "முப்பது", "நாற்பது", "ஐம்பது", "அறுபது", "எழுபது", "எண்பது", "தொண்ணூறு"];
+const TA_TENS_J = ["", "", "இருபத்து", "முப்பத்து", "நாற்பத்து", "ஐம்பத்து", "அறுபத்து", "எழுபத்து", "எண்பத்து", "தொண்ணூற்று"];
+const TA_HUNDREDS = ["", "நூறு", "இருநூறு", "முந்நூறு", "நானூறு", "ஐநூறு", "அறுநூறு", "எழுநூறு", "எண்ணூறு", "தொள்ளாயிரம்"];
+const TA_HUNDREDS_J = ["", "நூற்று", "இருநூற்று", "முந்நூற்று", "நானூற்று", "ஐநூற்று", "அறுநூற்று", "எழுநூற்று",
+  "எண்ணூற்று", "தொள்ளாயிரத்து"];
+
+function below1000(n) {
+  const h = Math.floor(n / 100);
+  const r = n % 100;
+  const parts = [];
+  if (h) parts.push(r ? TA_HUNDREDS_J[h] : TA_HUNDREDS[h]);
+  if (r >= 20) {
+    const t = Math.floor(r / 10);
+    const o = r % 10;
+    parts.push(o ? `${TA_TENS_J[t]} ${TA_ONES[o]}` : TA_TENS[t]);
+  } else if (r) {
+    parts.push(TA_ONES[r]);
+  }
+  return parts.join(" ");
+}
+
+/** A whole number in Tamil words: 18400 -> பதினெட்டு ஆயிரத்து நானூறு. */
+export function tamilNumber(value) {
+  let n = Math.round(Math.abs(value));
+  if (n === 0) return "பூஜ்யம்";
+  const crore = Math.floor(n / 10_000_000);
+  n %= 10_000_000;
+  const lakh = Math.floor(n / 100_000);
+  n %= 100_000;
+  const thousand = Math.floor(n / 1000);
+  n %= 1000;
+  const parts = [];
+  const scales = [
+    [crore, "கோடி", "கோடியே", lakh || thousand || n],
+    [lakh, "லட்சம்", "லட்சத்து", thousand || n],
+    [thousand, "ஆயிரம்", "ஆயிரத்து", n],
+  ];
+  for (const [count, word, joined, more] of scales) {
+    if (!count) continue;
+    const scale = more ? joined : word;
+    if (count === 1) parts.push(word === "ஆயிரம்" ? scale : `ஒரு ${scale}`);
+    else parts.push(`${count >= 1000 ? tamilNumber(count) : below1000(count)} ${scale}`);
+  }
+  if (n) parts.push(below1000(n));
+  return parts.join(" ");
+}
+
+function numbersToTamil(text) {
+  return text
+    .replace(/₹\s*([\d,]+(?:\.\d+)?)/g, (_, num) => `${num} ரூபாய்`)
+    .replace(/(\d+)\s*%/g, (_, num) => `${num} சதவீதம்`)
+    .replace(/\d[\d,]*(?:\.\d+)?/g, (num) => {
+      const [whole, frac] = num.replace(/,/g, "").split(".");
+      const words = tamilNumber(Number(whole));
+      return frac && Number(frac) ? `${words} புள்ளி ${[...frac].map((d) => tamilNumber(Number(d))).join(" ")}` : words;
+    });
+}
+
+/** Replace every English word and every number in `text` with Tamil words; Tamil stays as it is. */
 export function tamilize(text) {
-  return text.replace(/[A-Za-z]+/g, (word) => tamilWord(word)).replace(/&/g, " மற்றும் ");
+  return numbersToTamil(text)
+    .replace(/[A-Za-z]+/g, (word) => tamilWord(word))
+    .replace(/&/g, " மற்றும் ");
 }

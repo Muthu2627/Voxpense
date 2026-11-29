@@ -379,10 +379,16 @@ def _answer(db: Session, req: AiRequest, args: dict, ctx: Context, engine: str) 
     else:
         period = args.get("period") or "month"
         try:
-            start, end = resolve_period(period)
+            if period == "custom" and args.get("from_date"):
+                start, end = resolve_period("custom", date.fromisoformat(str(args["from_date"])),
+                                            date.fromisoformat(str(args.get("to_date") or args["from_date"])))
+            else:
+                start, end = resolve_period(period)
         except ValueError:
             period, (start, end) = "month", resolve_period("month")
         period_name = tpl.PERIOD_NAMES.get(lang, tpl.PERIOD_NAMES["en"]).get(period, period)
+        if period == "custom":
+            period_name = tpl.say_range(start, end, ctx.today, lang)
         rng = DateRange(from_=start, to=end)
         income, expense, count = totals_paise(db, start, end, account_id, category_id)
 

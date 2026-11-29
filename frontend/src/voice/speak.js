@@ -1,8 +1,8 @@
 // Reading replies aloud, in this order:
 //   1. the device's own voice for the language (speechSynthesis, free, instant)
-//   2. Tamil only: a bundled Tamil voice (Meta MMS-TTS, run in the browser with
-//      Transformers.js). Downloaded once, about 38 MB, on the first Tamil reply
-//      on a device without a Tamil voice; the browser caches it after that.
+//   2. Tamil only: a bundled Tamil voice (Meta MMS-TTS, run in a worker with
+//      Transformers.js, so the page never freezes). Downloaded once, about 38 MB, on
+//      the first Tamil reply on a device without a Tamil voice; cached after that.
 //      Licence CC-BY-NC: fine for the hackathon, replace before selling.
 //   3. text only: the reply stays on screen.
 //
@@ -11,7 +11,6 @@
 
 import { tamilize } from "./tamilize.js";
 
-const TAMIL_MODEL ="payam1394/traxlate-mms-tts-tam";
 const synth = typeof window !== "undefined" ? window.speechSynthesis : null;
 
 let voices = [];
@@ -53,61 +52,93 @@ export async function voiceFor(lang) {
   return synth ? "device" : "none";
 }
 
-// ---------- bundled Tamil voice ----------
+// ---------- bundled Tamil voice (in a worker: tts.worker.js) ----------
 
-let tamilTts = null; // Promise of the Transformers.js pipeline, created once
+let ttsWorker = null;
+let ready = null; // Promise resolved once the model is loaded in the worker
+let nextId = 1;
+const waiting = new Map(); // id -> {resolve, reject}
+const progressListeners = new Set();
 let audioCtx = null;
 let playing = null; // the AudioBufferSourceNode being played
 // Bumped by stopSpeaking(): a reply still being prepared by the bundled voice
 // (it takes a few seconds) is dropped instead of playing over the mic.
 let generation = 0;
 
-function loadTamilVoice(onProgress) {
-  if (!tamilTts) {
-    tamilTts = import("@huggingface/transformers")
-      .then(({ pipeline, env }) => {
-        env.allowLocalModels = false; // always from the Hugging Face hub, cached by the browser
-        const seen = {};
-        return pipeline("text-to-speech", TAMIL_MODEL, {
-          dtype: "q8",
-          progress_callback: (p) => {
-            if (p.status !== "progress" || !p.total) return;
-            seen[p.file] = [p.loaded, p.total];
-            const [loaded, total] = Object.values(seen).reduce(([a, b], [l, t]) => [a + l, b + t], [0, 0]);
-            onProgress?.(Math.round((loaded / total) * 100));
-          },
-        });
-      })
-      .catch((error) => {
-        tamilTts = null; // try again next time
-        throw error;
-      });
+function worker() {
+  if (!ttsWorker) {
+    ttsWorker = new Worker(new URL("./tts.worker.js", import.meta.url), { type: "module" });
+    ttsWorker.onmessage = (event) => {
+      const msg = event.data;
+      if (msg.type === "progress") progressListeners.forEach((fn) => fn(msg.pct));
+      else if (msg.id && waiting.has(msg.id)) {
+        const { resolve, reject } = waiting.get(msg.id);
+        waiting.delete(msg.id);
+        if (msg.type === "audio") resolve(msg);
+        else reject(new Error(msg.message));
+      }
+    };
   }
-  return tamilTts;
+  return ttsWorker;
+}
+
+function loadTamilVoice(onProgress) {
+  if (onProgress) progressListeners.add(onProgress);
+  if (!ready) {
+    ready = new Promise((resolve, reject) => {
+      const w = worker();
+      const onReady = (event) => {
+        if (event.data.type === "ready") {
+          w.removeEventListener("message", onReady);
+          resolve();
+        } else if (event.data.type === "load-error") {
+          w.removeEventListener("message", onReady);
+          ready = null; // try again next time
+          reject(new Error(event.data.message));
+        }
+      };
+      w.addEventListener("message", onReady);
+      w.postMessage({ type: "load" });
+    });
+  }
+  return ready.finally(() => onProgress && progressListeners.delete(onProgress));
+}
+
+function synthesize(text) {
+  const id = nextId++;
+  return new Promise((resolve, reject) => {
+    waiting.set(id, { resolve, reject });
+    worker().postMessage({ type: "speak", id, text });
+  });
 }
 
 async function speakBundled(text, onProgress) {
   const mine = generation;
-  const tts = await loadTamilVoice(onProgress);
+  await loadTamilVoice(onProgress);
   // Only Tamil letters can be voiced: English words ("SBI Savings", "Cash") are first
   // written the way they sound in Tamil letters (tamilize.js), then anything else is dropped.
   const tamilOnly = tamilize(text).replace(/[^஀-௿\s,.?!]/g, " ").replace(/\s+/g, " ").trim();
   if (!tamilOnly) return;
-  const out = await tts(tamilOnly);
-  if (mine !== generation) return; // stopped while it was being prepared
+  // Sentence by sentence: the first one plays while the next is being prepared.
+  const pieces = chunks(tamilOnly).map((piece) => synthesize(piece));
   audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
   if (audioCtx.state === "suspended") await audioCtx.resume();
-  const buffer = audioCtx.createBuffer(1, out.audio.length, out.sampling_rate);
-  buffer.copyToChannel(out.audio, 0);
-  await new Promise((resolve) => {
-    const source = audioCtx.createBufferSource();
-    source.buffer = buffer;
-    source.connect(audioCtx.destination);
-    source.onended = resolve;
-    playing = source;
-    source.start();
-  });
-  playing = null;
+  for (const next of pieces) {
+    const out = await next;
+    if (mine !== generation) return; // stopped while it was being prepared
+    const buffer = audioCtx.createBuffer(1, out.audio.length, out.rate);
+    buffer.copyToChannel(out.audio, 0);
+    await new Promise((resolve) => {
+      const source = audioCtx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(audioCtx.destination);
+      source.onended = resolve;
+      playing = source;
+      source.start();
+    });
+    playing = null;
+    if (mine !== generation) return;
+  }
 }
 
 // ---------- device voice ----------

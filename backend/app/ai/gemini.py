@@ -30,7 +30,7 @@ from .engine import Context, ToolCall
 
 log = logging.getLogger("voxpense.ai")
 
-PERIODS = ["today", "yesterday", "week", "prevWeek", "month", "lastMonth", "all"]
+PERIODS = ["today", "yesterday", "week", "prevWeek", "month", "lastMonth", "all", "custom"]
 METRICS = ["total_expense", "total_income", "balance", "total_balance", "left", "top_category", "lowest_category",
            "largest_expense", "smallest_expense", "count", "top_income_category", "lowest_income_category",
            "largest_income", "smallest_income"]
@@ -136,7 +136,12 @@ TOOLS: list[dict[str, Any]] = [
                                           "கம்மி NEVER mean top_category or largest_expense."},
                 "period": {"type": "string", "enum": PERIODS,
                            "description": "week = this week, prevWeek = last week, month = this month, "
-                                          "lastMonth = last month. Default month."},
+                                          "lastMonth = last month, custom = the dates in from_date / to_date "
+                                          "('from 12 to 20 November', 'on the 14th', '14ஆம் தேதி', '12 முதல் 20 "
+                                          "வரை'). Default month."},
+                "from_date": {"type": "string", "description": "YYYY-MM-DD, only with period custom."},
+                "to_date": {"type": "string", "description": "YYYY-MM-DD, only with period custom (same as from_date "
+                                                              "for one day)."},
                 "account_id": {"type": "integer"},
                 "category_id": {"type": "integer"},
             },
@@ -202,8 +207,9 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "create_account",
         "description": "Add a NEW account (a bank, card, wallet, UPI app or loan) to the book: 'add a bank account "
-                       "called SBI', 'new credit card ICICI, 12000 due', 'புது கணக்கு சேர் இந்தியன் பேங்க்'. Not for "
-                       "money going into an existing account.",
+                       "called SBI', 'new credit card ICICI, 12000 due', 'புது கணக்கு சேர் இந்தியன் பேங்க்', 'புதுசா "
+                       "ஒரு அக்கவுண்ட் கிரியேட் பண்ணு', 'account create pannu'. Creating an account is this tool, "
+                       "never opening the Accounts page. Not for money going into an existing account.",
         "parameters_json_schema": {
             "type": "object",
             "properties": {
@@ -394,12 +400,20 @@ def to_tool_call(name: str, args: dict[str, Any] | None) -> ToolCall | None:
     if name == "chat":
         return ToolCall("chat", {"topic": args.get("topic") if args.get("topic") in CHAT_TOPICS else "greeting"})
     if name == "fetch_report":
-        return ToolCall("fetch_report", {
+        out = {
             "metric": args.get("metric") if args.get("metric") in METRICS else "total_expense",
             "period": args.get("period") if args.get("period") in PERIODS else "month",
             "account_id": _int(args.get("account_id")),
             "category_id": _int(args.get("category_id")),
-        })
+        }
+        dates = [str(args.get(k)) for k in ("from_date", "to_date")
+                 if args.get(k) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(args.get(k)))]
+        if out["period"] == "custom":
+            if not dates:
+                out["period"] = "month"
+            else:
+                out["from_date"], out["to_date"] = min(dates), max(dates)
+        return ToolCall("fetch_report", out)
     return None  # not_understood, or a tool we don't know
 
 

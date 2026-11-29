@@ -30,7 +30,7 @@ import {
   releaseMic,
   setServerStt,
 } from "../voice/listen.js";
-import { onWhisperStatus, preloadWhisper } from "../voice/whisper.js";
+import { onWhisperStatus, preloadWhisper, whisperState } from "../voice/whisper.js";
 import { speak, stopSpeaking } from "../voice/speak.js";
 
 // The voice panel: one conversation with the assistant, opened over any screen.
@@ -192,6 +192,7 @@ export default function VoicePanel({ onClose, onDataChanged }) {
 
   const startListening = useCallback(() => {
     if (!canListen(lang) || busy.current || !mounted.current) return;
+    if (listenEngine(lang) === "local" && whisperState(lang) === "loading") return; // reopened once it's ready
     // Firefox's own recogniser asks for a one-time set-up the first time: explain it before the
     // popup appears, and wait for the user to choose (the buttons start it, or switch to typing).
     if (firefoxNeedsSetupNote(lang)) {
@@ -690,7 +691,11 @@ export default function VoicePanel({ onClose, onDataChanged }) {
     const off = onWhisperStatus((s) => {
       if (!mounted.current || s.lang !== lang) return;
       if (s.pct != null) setSttPct(s.pct < 100 ? s.pct : null);
-      if (s.ready || s.failed) setSttPct(null);
+      if (s.ready || s.failed) {
+        setSttPct(null);
+        // the model is ready: start listening now if Speak mode was waiting for it
+        if (modeRef.current === "speech" && !micOffRef.current && !busy.current) startListeningRef.current();
+      }
     });
     if (listenEngine(lang) === "local") preloadWhisper(lang);
     return off;
@@ -773,6 +778,19 @@ export default function VoicePanel({ onClose, onDataChanged }) {
   // only the newest message can still be a question with buttons
   const lastBotId = [...messages].reverse().find((m) => m.from === "bot" && m.kind !== "info")?.id;
   const listening = status === "listening" || status === "recording";
+  // While something is downloading or an answer is awaited, every input is locked and a
+  // note says why. Never while Vox is only speaking: the user may interrupt it.
+  const lockNote =
+    sttPct != null
+      ? t("voice.waitStt", { pct: sttPct })
+      : voicePct != null
+      ? t("voice.waitVoice", { pct: voicePct })
+      : status === "thinking"
+      ? t("voice.waitThinking")
+      : status === "transcribing"
+      ? t("voice.waitTranscribing")
+      : null;
+  const locked = lockNote != null;
   const examples = t("voice.examples", { returnObjects: true });
 
   return (
@@ -838,7 +856,7 @@ export default function VoicePanel({ onClose, onDataChanged }) {
                       startListening(); // a tap: Firefox shows its set-up popup now
                     }}
                     onFirefoxType={() => changeMode("text")}
-                    busy={status === "thinking"}
+                    busy={locked}
                   />
                 )}
               </li>
@@ -850,7 +868,7 @@ export default function VoicePanel({ onClose, onDataChanged }) {
               <h3 id="try-title">{t("voice.trySaying")}</h3>
               <div className="vp-chips">
                 {examples.map((ex) => (
-                  <button key={ex} type="button" className="vp-chip" onClick={() => send(ex, "text")}>
+                  <button key={ex} type="button" className="vp-chip" disabled={locked} onClick={() => send(ex, "text")}>
                     “{ex}”
                   </button>
                 ))}
@@ -866,6 +884,12 @@ export default function VoicePanel({ onClose, onDataChanged }) {
             send(input, mode);
           }}
         >
+          {locked && (
+            <p className="vp-wait" role="status">
+              <span className="vp-spinner" aria-hidden="true" />
+              {lockNote}
+            </p>
+          )}
           <div className="composer-row">
             {canListen(lang) && (
               <button
@@ -885,7 +909,7 @@ export default function VoicePanel({ onClose, onDataChanged }) {
                     startListening();
                   }
                 }}
-                disabled={status === "thinking" || status === "transcribing"}
+                disabled={locked}
               >
                 <MicIcon aria-hidden="true" />
               </button>
@@ -899,18 +923,19 @@ export default function VoicePanel({ onClose, onDataChanged }) {
               placeholder={t("voice.placeholder")}
               aria-label={t("voice.placeholder")}
               lang={lang}
+              disabled={locked}
             />
-            <button type="submit" className="btn btn-primary send-btn" disabled={!input.trim() || status === "thinking"}>
+            <button type="submit" className="btn btn-primary send-btn" disabled={!input.trim() || locked}>
               {t("voice.send")}
             </button>
           </div>
           {status === "waiting" && <div className="autosend" key={input} aria-hidden="true" />}
           <div className="composer-foot">
             <div className="seg seg-small" role="group" aria-label={`${t("voice.modeSpeak")} / ${t("voice.modeType")}`}>
-              <button type="button" aria-pressed={mode === "speech"} onClick={() => changeMode("speech")}>
+              <button type="button" aria-pressed={mode === "speech"} disabled={locked} onClick={() => changeMode("speech")}>
                 {t("voice.modeSpeak")}
               </button>
-              <button type="button" aria-pressed={mode === "text"} onClick={() => changeMode("text")}>
+              <button type="button" aria-pressed={mode === "text"} disabled={locked} onClick={() => changeMode("text")}>
                 {t("voice.modeType")}
               </button>
             </div>

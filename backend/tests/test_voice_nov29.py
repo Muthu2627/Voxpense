@@ -198,3 +198,56 @@ def test_first_income_in_a_category_is_not_flagged_unusual(client):
     out = _ai(client, "got salary 30000 in bank")  # the sample book has no salary entries yet
     assert out["action"] == "confirm" and out["unusual"] is False
     assert not out["speak_text"].startswith("That's")
+
+
+# --- real phrases from the usage log, 30 Nov ---------------------------------------------------
+
+REAL = [  # (said while a card is open?, said, tool, expected args subset)
+    (True, "food and dining", "create_transaction", {"category_id": 1}),
+    (True, "Milk & dairy", "create_transaction", {"category_id": 4}),
+    (False, "எது வேணாலும் க்ளோஸ் பண்ணிக்கணும்", "control", {"intent": "close"}),
+    (False, "ஓகே க்ளோஸ்", "control", {"intent": "close"}),
+    (True, "சேறு கரெக்ட்தான்", "control", {"intent": "confirm"}),
+    (False, "இன்னைக்கு மொட்ட செலவு", "fetch_report", {"metric": "total_expense", "period": "today"}),
+    (False, "புதுசா ஒரு அக்கவுண்ட் கிரியேட் பண்ணு", "create_account", {}),
+    (False, "14ஆம் தேதி பண்ண செலவு எல்லாத்தையும் சொல்லு", "find_entries", {"which": "all"}),
+    (False, "நம்பர் 7-ஆ தேதிக்கு 500 ரூபாய் வரவு போட்டுக்கோ", "create_transaction", {"amount": 500.0, "type": "INCOME"}),
+    (False, "how much i spend from twelve november to twenty november", "fetch_report", {"period": "custom"}),
+    (False, "12 முதல் 20 வரை எவ்வளவு செலவு", "fetch_report", {"period": "custom"}),
+    (False, "14ஆம் தேதி பால் 30", "create_transaction", {"amount": 30.0, "category_id": 4}),
+]
+
+
+def test_real_phrases_from_the_usage_log(client):
+    from tests.corpus.score import OPEN_CARD, Book
+
+    book = Book()
+    parser = RuleBasedParser()
+    for pending, said, tool, expected in REAL:
+        call = parser.understand(said, book.context("ta", OPEN_CARD if pending else None))
+        assert call is not None and call.tool == tool, (said, call)
+        for key, value in expected.items():
+            assert call.args.get(key) == value, (said, key, call.args)
+
+
+def test_a_date_range_is_answered_and_said(client):
+    out = _ai(client, "how much did I spend from 12 november to 20 november")
+    assert out["action"] == "answer" and out["answer"]["period"] == "custom"
+    assert out["answer"]["range"]["from"].endswith("-11-12") and out["answer"]["range"]["to"].endswith("-11-20")
+    assert "from 12 November to 20 November" in out["speak_text"]
+
+
+def test_when_the_ai_gives_up_the_parser_tries(client):
+    from datetime import date
+
+    from app.ai.engine import ChainUnderstander, Context
+
+    class GivesUp:
+        name = "gemini"
+
+        def understand(self, text, ctx):
+            return None
+
+    chain = ChainUnderstander([GivesUp(), RuleBasedParser()])
+    ctx = Context(today=date.today(), lang="en", accounts=[], categories=[], default_account_id=None)
+    assert chain.understand("how are you", ctx).tool == "chat" and chain.name == "parser"

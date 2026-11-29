@@ -43,8 +43,12 @@ def test_chain_falls_back_to_the_parser_when_both_models_fail():
     assert call.tool == "create_transaction" and call.args["amount"] == 200 and call.args["account_id"] == 1
 
 
-def test_not_understood_ends_the_chain():
+def test_not_understood_by_the_ai_goes_to_the_parser():
+    # the parser gets a try (real phrases like "Milk & dairy" were lost when the AI gave up)
     chain = ChainUnderstander([Answers("gemini", None), Answers("parser", ToolCall("fetch_report", {}))])
+    assert chain.understand("asdf", CTX).tool == "fetch_report" and chain.name == "parser"
+    # neither understands: nothing, logged as the AI's answer
+    chain = ChainUnderstander([Answers("gemini", None), Answers("parser", None)])
     assert chain.understand("asdf", CTX) is None and chain.name == "gemini"
 
 

@@ -90,9 +90,10 @@ class ChainUnderstander:
     """Try each understander in order; the first one that answers wins.
 
     An understander that raises (rate limit, timeout, outage) is skipped. One
-    that answers None ("not understood") ends the chain: a weaker engine will
-    not do better on the same sentence. `name` is the engine that answered,
-    so the route logs the right one.
+    that answers None ("not understood") hands the sentence to the last step
+    (the rule-based parser): in real use the AI gave up on answers like "Milk &
+    dairy" that the parser understands. `name` is the engine that answered, so
+    the route logs the right one.
     """
 
     def __init__(self, steps: list[Understander]) -> None:
@@ -102,12 +103,21 @@ class ChainUnderstander:
     def understand(self, text: str, ctx: Context) -> ToolCall | None:
         import logging
 
+        last = self.steps[-1]
         for step in self.steps:
             try:
                 call = step.understand(text, ctx)
             except Exception as exc:  # noqa: BLE001 - any failure: next engine
                 logging.getLogger("voxpense.ai").warning("%s failed, trying the next engine: %s", step.name, exc)
                 continue
+            if call is None and step is not last:
+                try:
+                    fallback = last.understand(text, ctx)
+                except Exception:  # noqa: BLE001
+                    fallback = None
+                if fallback is not None:
+                    self.name = last.name
+                    return fallback
             self.name = step.name
             return call
         self.name = self.steps[-1].name
