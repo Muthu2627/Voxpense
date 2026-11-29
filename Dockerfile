@@ -2,7 +2,11 @@
 FROM node:20-alpine AS web
 WORKDIR /web
 COPY frontend/package*.json ./
-RUN npm install
+# @huggingface/transformers (the bundled Tamil voice) depends on onnxruntime-node, whose
+# install script tries to download an optional CUDA build on Linux and fails with a 404.
+# The browser build never uses it, so skip that download.
+ENV ONNXRUNTIME_NODE_INSTALL_CUDA=skip
+RUN npm install --no-audit --no-fund --onnxruntime-node-install-cuda=skip
 COPY frontend/ ./
 RUN npm run build
 
