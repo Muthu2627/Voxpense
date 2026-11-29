@@ -1,0 +1,123 @@
+// English words written the way they sound in Tamil letters, for the bundled Tamil
+// voice, which can only read Tamil script: "SBI Savings" -> "எஸ் பி ஐ சேவிங்ஸ்",
+// "Canara Bank" -> "கனரா பேங்க்". Without this the voice skipped every English word
+// (account names, "Cash", "UPI") in a Tamil reply.
+//
+//   1. words people say often: a fixed list (bank, cash, card, gpay, ...)
+//   2. short capitals (SBI, HDFC, UPI): letter by letter, as people say them
+//   3. anything else: sounded out letter group by letter group (good enough for names)
+
+const WORDS = {
+  bank: "பேங்க்", banks: "பேங்க்", cash: "கேஷ்", card: "கார்டு", credit: "கிரெடிட்", debit: "டெபிட்",
+  savings: "சேவிங்ஸ்", saving: "சேவிங்", account: "அக்கவுண்ட்", accounts: "அக்கவுண்ட்ஸ்", current: "கரண்ட்",
+  wallet: "வாலட்", loan: "லோன்", gold: "கோல்டு", chit: "சீட்டு", fund: "ஃபண்ட்", fd: "எஃப் டி",
+  gpay: "ஜி பே", google: "கூகுள்", pay: "பே", phonepe: "ஃபோன் பே", phone: "ஃபோன்", paytm: "பேடிஎம்",
+  amazon: "அமேசான்", flipkart: "ஃப்ளிப்கார்ட்", swiggy: "ஸ்விக்கி", zomato: "சொமாட்டோ", uber: "ஊபர்", ola: "ஓலா",
+  canara: "கனரா", indian: "இந்தியன்", overseas: "ஓவர்சீஸ்", state: "ஸ்டேட்", union: "யூனியன்", axis: "ஆக்ஸிஸ்",
+  kotak: "கோட்டக்", federal: "ஃபெடரல்", karur: "கரூர்", vysya: "வைஸ்யா", city: "சிட்டி", post: "போஸ்ட்",
+  office: "ஆஃபீஸ்", india: "இந்தியா", of: "ஆஃப்", and: "அண்ட்", the: "த", my: "மை", home: "ஹோம்",
+  salary: "சாலரி", pension: "பென்ஷன்", petrol: "பெட்ரோல்", diesel: "டீசல்", lunch: "லஞ்ச்", dinner: "டின்னர்",
+  breakfast: "பிரேக்ஃபாஸ்ட்", tea: "டீ", coffee: "காபி", bus: "பஸ்", auto: "ஆட்டோ", bill: "பில்", rent: "ரெண்ட்",
+  recharge: "ரீசார்ஜ்", shopping: "ஷாப்பிங்", medical: "மெடிக்கல்", school: "ஸ்கூல்", fees: "ஃபீஸ்",
+  netflix: "நெட்ஃபிளிக்ஸ்", vox: "வாக்ஸ்", voxpense: "வாக்ஸ்பென்ஸ்", ok: "ஓகே", okay: "ஓகே", wispr: "விஸ்பர்",
+  flow: "ஃப்ளோ", form: "ஃபார்ம்", list: "லிஸ்ட்", undo: "அன்டூ", yes: "எஸ்", no: "நோ", family: "ஃபேமிலி",
+  personal: "பர்சனல்", business: "பிசினஸ்", shop: "ஷாப்", house: "ஹவுஸ்", new: "நியூ", main: "மெயின்",
+  money: "மணி", pocket: "பாக்கெட்", grocery: "க்ரோசரி", groceries: "க்ரோசரீஸ்", store: "ஸ்டோர்", stores: "ஸ்டோர்ஸ்",
+  mart: "மார்ட்", market: "மார்க்கெட்", kitchen: "கிச்சன்", fuel: "ஃப்யூயல்", travel: "டிராவல்", food: "ஃபுட்",
+  dining: "டைனிங்", insurance: "இன்சூரன்ஸ்", tax: "டாக்ஸ்", gift: "கிஃப்ட்", refund: "ரீஃபண்ட்",
+  cashback: "கேஷ்பேக்", other: "அதர்", income: "இன்கம்", expense: "எக்ஸ்பென்ஸ்", entry: "என்ட்ரி", fare: "ஃபேர்",
+  daughter: "டாட்டர்", son: "சன்", wife: "வைஃப்", husband: "ஹஸ்பண்ட்", mom: "மாம்", dad: "டாட்", mobile: "மொபைல்",
+  mahindra: "மஹிந்திரா", hdfc: "ஹெச் டி எஃப் சி", sbi: "எஸ் பி ஐ", icici: "ஐ சி ஐ சி ஐ", upi: "யு பி ஐ",
+  emi: "இ எம் ஐ", lic: "எல் ஐ சி", iob: "ஐ ஓ பி", kvb: "கே வி பி", tmb: "டி எம் பி", pnb: "பி என் பி",
+};
+
+const LETTERS = {
+  a: "ஏ", b: "பி", c: "சி", d: "டி", e: "ஈ", f: "எஃப்", g: "ஜி", h: "ஹெச்", i: "ஐ", j: "ஜே", k: "கே", l: "எல்",
+  m: "எம்", n: "என்", o: "ஓ", p: "பி", q: "க்யூ", r: "ஆர்", s: "எஸ்", t: "டி", u: "யு", v: "வி", w: "டபிள்யூ",
+  x: "எக்ஸ்", y: "வை", z: "இசட்",
+};
+
+// consonant groups -> Tamil consonant (without its vowel)
+const CONS = [
+  ["sh", "ஷ"], ["ch", "ச"], ["th", "த"], ["ph", "ஃப"], ["ck", "க"], ["kh", "க"], ["gh", "க"], ["dh", "த"],
+  ["bh", "ப"], ["k", "க"], ["g", "க"], ["j", "ஜ"], ["t", "ட"], ["d", "ட"], ["n", "ன"], ["p", "ப"], ["b", "ப"],
+  ["m", "ம"], ["y", "ய"], ["r", "ர"], ["l", "ல"], ["v", "வ"], ["w", "வ"], ["s", "ஸ"], ["h", "ஹ"], ["f", "ஃப"],
+  ["z", "ஸ"], ["q", "க"], ["c", "க"], ["x", "க்ஸ"],
+];
+// vowel groups -> [on its own, as a sign after a consonant]
+const VOWELS = [
+  ["ee", "ஈ", "ீ"], ["ea", "ஈ", "ீ"], ["oo", "ஊ", "ூ"], ["ai", "ஏ", "ே"], ["ay", "ஏ", "ே"], ["ey", "ஏ", "ே"],
+  ["au", "ஆ", "ா"], ["aw", "ஆ", "ா"], ["ou", "அவு", "வு"], ["ow", "ஓ", "ோ"], ["oa", "ஓ", "ோ"], ["ie", "ஈ", "ீ"],
+  ["a", "அ", ""], ["e", "எ", "ெ"], ["i", "இ", "ி"], ["o", "ஒ", "ொ"], ["u", "உ", "ு"],
+];
+const VIRAMA = "்";
+
+function soundOut(word) {
+  let w = word.toLowerCase().replace(/(.)\1/g, "$1"); // double letters once
+  w = w.replace(/([^aeiou])(ey|y)$/, "$1ee"); // money, grocery: a final "ee" sound
+  // a final silent "e" makes the vowel before it long: phone, home, rate
+  const silentE = /[^aeiou][aeiou][^aeiouwy]e$/.test(w);
+  if (silentE) w = w.slice(0, -1);
+  let out = "";
+  let i = 0;
+  let pending = null; // a consonant waiting for its vowel
+  const flush = () => {
+    if (pending) out += pending + VIRAMA;
+    pending = null;
+  };
+  while (i < w.length) {
+    const vowel = VOWELS.find(([v]) => w.startsWith(v, i));
+    if (vowel) {
+      let [, alone, sign] = vowel;
+      const last = i + vowel[0].length >= w.length;
+      if (last && vowel[0] === "a" && w.length > 3) [alone, sign] = ["ஆ", "ா"]; // Kavitha, Priya
+      if (silentE && last && vowel[0].length === 1) {
+        // long vowel for the silent-e pattern
+        [alone, sign] = { a: ["ஏ", "ே"], e: ["ஈ", "ீ"], i: ["ஐ", "ை"], o: ["ஓ", "ோ"], u: ["ஊ", "ூ"] }[vowel[0]];
+      }
+      if (pending) {
+        out += pending + sign;
+        pending = null;
+      } else {
+        out += alone;
+      }
+      i += vowel[0].length;
+      continue;
+    }
+    const cons = CONS.find(([c]) => w.startsWith(c, i));
+    if (!cons) {
+      i += 1;
+      continue;
+    }
+    flush();
+    let letter = cons[1];
+    if (cons[0] === "c" && /[eiy]/.test(w[i + 1] || "")) letter = "ஸ"; // city, cinema
+    if (cons[0] === "n" && i === 0) letter = "ந"; // a word starting with n
+    if (cons[0] === "g" && /[eiy]/.test(w[i + 1] || "") && i === 0) letter = "ஜ"; // general
+    if (letter.endsWith(VIRAMA + "ஸ")) {
+      // x = க்ஸ
+      out += letter.slice(0, -1);
+      pending = "ஸ";
+    } else {
+      pending = letter;
+    }
+    i += cons[0].length;
+  }
+  flush();
+  return out;
+}
+
+export function tamilWord(word) {
+  const lower = word.toLowerCase();
+  if (WORDS[lower]) return WORDS[lower];
+  // SBI, HDFC, UPI, EMI, LIC: said letter by letter
+  if (/^[A-Z]{2,5}$/.test(word) || (/^[a-z]{2,4}$/.test(lower) && !/[aeiou]/.test(lower))) {
+    return [...lower].map((ch) => LETTERS[ch] || "").join(" ");
+  }
+  return soundOut(word);
+}
+
+/** Replace every English word in `text` with its Tamil-letter sound; Tamil stays as it is. */
+export function tamilize(text) {
+  return text.replace(/[A-Za-z]+/g, (word) => tamilWord(word)).replace(/&/g, " மற்றும் ");
+}

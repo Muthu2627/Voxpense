@@ -1,0 +1,160 @@
+{"text": "Paid 340 for idli and vada at Saravana Bhavan", "intent": "create", "type": "EXPENSE", "amount": 340, "account": null, "category": "food_dining", "date": "today"}
+{"text": "Bought rice and toor dal for 1,280 from the provision store", "intent": "create", "type": "EXPENSE", "amount": 1280, "account": null, "category": "groceries", "date": "today"}
+{"text": "Spent ₹90 on drumsticks and brinjal", "intent": "create", "type": "EXPENSE", "amount": 90, "account": null, "category": "vegetables_fruits", "date": "today"}
+{"text": "Aavin milk 54 rupees paid in cash", "intent": "create", "type": "EXPENSE", "amount": 54, "account": "cash", "category": "milk_dairy", "date": "today"}
+{"text": "Paid house rent 12,500 through bank transfer", "intent": "create", "type": "EXPENSE", "amount": 12500, "account": "bank", "category": "house_rent", "date": "today"}
+{"text": "TNEB electricity bill 1,860 paid via GPay", "intent": "create", "type": "EXPENSE", "amount": 1860, "account": "bank", "category": "bills_utilities", "date": "today"}
+{"text": "Auto fare 120 to the railway station", "intent": "create", "type": "EXPENSE", "amount": 120, "account": null, "category": "travel", "date": "today"}
+{"text": "Petrol for the scooter 500 rupees on HDFC card", "intent": "create", "type": "EXPENSE", "amount": 500, "account": "card", "category": "fuel", "date": "today"}
+{"text": "Bought BP tablets at Apollo Pharmacy for 465", "intent": "create", "type": "EXPENSE", "amount": 465, "account": null, "category": "medical", "date": "today"}
+{"text": "School fees for my son 18,000 paid from Canara Bank", "intent": "create", "type": "EXPENSE", "amount": 18000, "account": "bank", "category": "education", "date": "today"}
+{"text": "Bought a new pressure cooker for 1,749 on the credit card", "intent": "create", "type": "EXPENSE", "amount": 1749, "account": "card", "category": "household_items", "date": "today"}
+{"text": "Got a haircut for 150", "intent": "create", "type": "EXPENSE", "amount": 150, "account": null, "category": "personal_care", "date": "today"}
+{"text": "Gave 501 as a wedding gift for my cousin", "intent": "create", "type": "EXPENSE", "amount": 501, "account": null, "category": "gift_donation", "date": "today"}
+{"text": "Bike loan EMI 3,450 debited from Canara Bank", "intent": "create", "type": "EXPENSE", "amount": 3450, "account": "bank", "category": "emi_loan_payments", "date": "today"}
+{"text": "LIC premium 6,200 paid by PhonePe", "intent": "create", "type": "EXPENSE", "amount": 6200, "account": "bank", "category": "insurance", "date": "today"}
+{"text": "Paid property tax 2,340 to the corporation", "intent": "create", "type": "EXPENSE", "amount": 2340, "account": null, "category": "taxes", "date": "today"}
+{"text": "Movie tickets at PVR 480 on card", "intent": "create", "type": "EXPENSE", "amount": 480, "account": "card", "category": "entertainment", "date": "today"}
+{"text": "Plumber charge 350 for fixing the bathroom tap, paid in cash", "intent": "create", "type": "EXPENSE", "amount": 350, "account": "cash", "category": "repairs_maintenance", "date": "today"}
+{"text": "Canara Bank deducted 59 rupees as SMS charges", "intent": "create", "type": "EXPENSE", "amount": 59, "account": "bank", "category": "bank_charges", "date": "today"}
+{"text": "Salary of 42,000 credited in Canara Bank", "intent": "create", "type": "INCOME", "amount": 42000, "account": "bank", "category": "salary", "date": "today"}
+{"text": "Received my pension 18,500", "intent": "create", "type": "INCOME", "amount": 18500, "account": null, "category": "pension", "date": "today"}
+{"text": "Got interest of 1,230 on my fixed deposit", "intent": "create", "type": "INCOME", "amount": 1230, "account": null, "category": "interest", "date": "today"}
+{"text": "Government scheme money 1,000 credited to my bank", "intent": "create", "type": "INCOME", "amount": 1000, "account": "bank", "category": "government_benefit", "date": "today"}
+{"text": "My uncle gave me 2,000 for Pongal", "intent": "create", "type": "INCOME", "amount": 2000, "account": null, "category": "gift_received", "date": "today"}
+{"text": "Got a refund of 799 from Flipkart", "intent": "create", "type": "INCOME", "amount": 799, "account": null, "category": "refund_cashback", "date": "today"}
+{"text": "Sold old newspapers to the paper shop for 140", "intent": "create", "type": "INCOME", "amount": 140, "account": null, "category": "sold_items", "date": "today"}
+{"text": "Earned 5,000 from evening tuition classes", "intent": "create", "type": "INCOME", "amount": 5000, "account": null, "category": "other_income", "date": "today"}
+{"text": "Yesterday bought tomatoes and onions for 75", "intent": "create", "type": "EXPENSE", "amount": 75, "account": null, "category": "vegetables_fruits", "date": "yesterday"}
+{"text": "Day before yesterday paid the broadband bill 799", "intent": "create", "type": "EXPENSE", "amount": 799, "account": null, "category": "bills_utilities", "date": "day_before"}
+{"text": "Bought half kg ghee for 320", "intent": "create", "type": "EXPENSE", "amount": 320, "account": null, "category": "milk_dairy", "date": "today"}
+{"text": "Swiggy order 389 paid via UPI", "intent": "create", "type": "EXPENSE", "amount": 389, "account": "bank", "category": "food_dining", "date": "today"}
+{"text": "Monthly bus pass renewal 1,000", "intent": "create", "type": "EXPENSE", "amount": 1000, "account": null, "category": "travel", "date": "today"}
+{"text": "Diesel 2,500 for the car yesterday", "intent": "create", "type": "EXPENSE", "amount": 2500, "account": null, "category": "fuel", "date": "yesterday"}
+{"text": "Dentist consultation 600 paid by debit card", "intent": "create", "type": "EXPENSE", "amount": 600, "account": "bank", "category": "medical", "date": "today"}
+{"text": "Bought notebooks and pens for the kids 230", "intent": "create", "type": "EXPENSE", "amount": 230, "account": null, "category": "education", "date": "today"}
+{"text": "Bought a silk saree at Pothys for 3,200 using credit card", "intent": "create", "type": "EXPENSE", "amount": 3200, "account": "card", "category": "clothes", "date": "today"}
+{"text": "Bought detergent powder and a mop for 410", "intent": "create", "type": "EXPENSE", "amount": 410, "account": null, "category": "household_items", "date": "today"}
+{"text": "Shampoo and face wash 285", "intent": "create", "type": "EXPENSE", "amount": 285, "account": null, "category": "personal_care", "date": "today"}
+{"text": "Donated 1,001 to the temple hundi", "intent": "create", "type": "EXPENSE", "amount": 1001, "account": null, "category": "gift_donation", "date": "today"}
+{"text": "Paid gold loan installment 2,100", "intent": "create", "type": "EXPENSE", "amount": 2100, "account": null, "category": "emi_loan_payments", "date": "today"}
+{"text": "Health insurance renewal 14,800 on HDFC Card", "intent": "create", "type": "EXPENSE", "amount": 14800, "account": "card", "category": "insurance", "date": "today"}
+{"text": "Income tax 8,000 paid yesterday", "intent": "create", "type": "EXPENSE", "amount": 8000, "account": null, "category": "taxes", "date": "yesterday"}
+{"text": "Netflix subscription 199 charged on card", "intent": "create", "type": "EXPENSE", "amount": 199, "account": "card", "category": "entertainment", "date": "today"}
+{"text": "Mixie repair 450", "intent": "create", "type": "EXPENSE", "amount": 450, "account": null, "category": "repairs_maintenance", "date": "today"}
+{"text": "ATM withdrawal charge 21 rupees", "intent": "create", "type": "EXPENSE", "amount": 21, "account": null, "category": "bank_charges", "date": "today"}
+{"text": "Spent 300 yesterday", "intent": "create", "type": "EXPENSE", "amount": 300, "account": null, "category": null, "date": "yesterday"}
+{"text": "Bought bananas and apples for 160 in cash", "intent": "create", "type": "EXPENSE", "amount": 160, "account": "cash", "category": "vegetables_fruits", "date": "today"}
+{"text": "Tea and biscuits at the bakery 60", "intent": "create", "type": "EXPENSE", "amount": 60, "account": null, "category": "food_dining", "date": "today"}
+{"text": "Paid 905 for the gas cylinder through Paytm", "intent": "create", "type": "EXPENSE", "amount": 905, "account": "bank", "category": "bills_utilities", "date": "today"}
+{"text": "Train tickets to Madurai 1,140 on the credit card", "intent": "create", "type": "EXPENSE", "amount": 1140, "account": "card", "category": "travel", "date": "today"}
+{"text": "Bought a cotton shirt for 699", "intent": "create", "type": "EXPENSE", "amount": 699, "account": null, "category": "clothes", "date": "today"}
+{"text": "Electrician fixed the ceiling fan for 300 day before yesterday", "intent": "create", "type": "EXPENSE", "amount": 300, "account": null, "category": "repairs_maintenance", "date": "day_before"}
+{"text": "Got a cashback of 45 on PhonePe", "intent": "create", "type": "INCOME", "amount": 45, "account": "bank", "category": "refund_cashback", "date": "today"}
+{"text": "Sold the old fridge for 4,500 cash", "intent": "create", "type": "INCOME", "amount": 4500, "account": "cash", "category": "sold_items", "date": "today"}
+{"text": "Diwali bonus 10,000 received from office", "intent": "create", "type": "INCOME", "amount": 10000, "account": null, "category": "salary", "date": "today"}
+{"text": "Received rent from the upstairs tenant 8,000", "intent": "create", "type": "INCOME", "amount": 8000, "account": null, "category": "other_income", "date": "today"}
+{"text": "My daughter sent 3,000 on GPay as a birthday gift", "intent": "create", "type": "INCOME", "amount": 3000, "account": "bank", "category": "gift_received", "date": "today"}
+{"text": "Coconut and curry leaves 45", "intent": "create", "type": "EXPENSE", "amount": 45, "account": null, "category": "vegetables_fruits", "date": "today"}
+{"text": "Curd and paneer 130", "intent": "create", "type": "EXPENSE", "amount": 130, "account": null, "category": "milk_dairy", "date": "today"}
+{"text": "Lunch at the office canteen 85 yesterday", "intent": "create", "type": "EXPENSE", "amount": 85, "account": null, "category": "food_dining", "date": "yesterday"}
+{"text": "Ola cab 310 paid by UPI", "intent": "create", "type": "EXPENSE", "amount": 310, "account": "bank", "category": "travel", "date": "today"}
+{"text": "Credit card annual fee 500 charged", "intent": "create", "type": "EXPENSE", "amount": 500, "account": "card", "category": "bank_charges", "date": "today"}
+{"text": "Bought a new mobile phone for 12,999 on HDFC card", "intent": "create", "type": "EXPENSE", "amount": 12999, "account": "card", "category": "shopping", "date": "today"}
+{"text": "Received 600 for selling old textbooks", "intent": "create", "type": "INCOME", "amount": 600, "account": null, "category": "sold_items", "date": "today"}
+{"text": "Received 2,500", "intent": "create", "type": "INCOME", "amount": 2500, "account": null, "category": null, "date": "today"}
+{"text": "Tuition fees 1,500 paid day before yesterday", "intent": "create", "type": "EXPENSE", "amount": 1500, "account": null, "category": "education", "date": "day_before"}
+{"text": "Cough syrup from the pharmacy 210 paid in cash", "intent": "create", "type": "EXPENSE", "amount": 210, "account": "cash", "category": "medical", "date": "today"}
+{"text": "Grocery shopping at Reliance Smart 2,860 by debit card", "intent": "create", "type": "EXPENSE", "amount": 2860, "account": "bank", "category": "groceries", "date": "today"}
+{"text": "Chit fund amount of 1.2 lakh received", "intent": "create", "type": "INCOME", "amount": 120000, "account": null, "category": "other_income", "date": "today"}
+{"text": "Bought a phone cover for 249 on Meesho", "intent": "create", "type": "EXPENSE", "amount": 249, "account": null, "category": "shopping", "date": "today"}
+{"text": "Paid 60 for tea and 150 for auto", "intent": "create_many", "items": [{"type": "EXPENSE", "amount": 60, "account": null, "category": "food_dining", "date": "today"}, {"type": "EXPENSE", "amount": 150, "account": null, "category": "travel", "date": "today"}]}
+{"text": "Spent 400 on vegetables and 250 on milk yesterday", "intent": "create_many", "items": [{"type": "EXPENSE", "amount": 400, "account": null, "category": "vegetables_fruits", "date": "yesterday"}, {"type": "EXPENSE", "amount": 250, "account": null, "category": "milk_dairy", "date": "yesterday"}]}
+{"text": "Salary 35,000 credited to bank and rent 9,000 paid in cash", "intent": "create_many", "items": [{"type": "INCOME", "amount": 35000, "account": "bank", "category": "salary", "date": "today"}, {"type": "EXPENSE", "amount": 9000, "account": "cash", "category": "house_rent", "date": "today"}]}
+{"text": "Petrol 300 cash and lunch 220 on card", "intent": "create_many", "items": [{"type": "EXPENSE", "amount": 300, "account": "cash", "category": "fuel", "date": "today"}, {"type": "EXPENSE", "amount": 220, "account": "card", "category": "food_dining", "date": "today"}]}
+{"text": "Bought medicines for 380 and paid the doctor 500", "intent": "create_many", "items": [{"type": "EXPENSE", "amount": 380, "account": null, "category": "medical", "date": "today"}, {"type": "EXPENSE", "amount": 500, "account": null, "category": "medical", "date": "today"}]}
+{"text": "Got 1,000 cashback and spent 2,000 on clothes", "intent": "create_many", "items": [{"type": "INCOME", "amount": 1000, "account": null, "category": "refund_cashback", "date": "today"}, {"type": "EXPENSE", "amount": 2000, "account": null, "category": "clothes", "date": "today"}]}
+{"text": "Electricity bill 1,100, water bill 200 and gas 950", "intent": "create_many", "items": [{"type": "EXPENSE", "amount": 1100, "account": null, "category": "bills_utilities", "date": "today"}, {"type": "EXPENSE", "amount": 200, "account": null, "category": "bills_utilities", "date": "today"}, {"type": "EXPENSE", "amount": 950, "account": null, "category": "bills_utilities", "date": "today"}]}
+{"text": "Groceries 1,800 at the supermarket, fruits 240 and curd 40", "intent": "create_many", "items": [{"type": "EXPENSE", "amount": 1800, "account": null, "category": "groceries", "date": "today"}, {"type": "EXPENSE", "amount": 240, "account": null, "category": "vegetables_fruits", "date": "today"}, {"type": "EXPENSE", "amount": 40, "account": null, "category": "milk_dairy", "date": "today"}]}
+{"text": "How much did I spend this month", "intent": "fetch", "metric": "total_expense", "period": "month", "account": null, "category": null}
+{"text": "What was my total spending last week", "intent": "fetch", "metric": "total_expense", "period": "prevWeek", "account": null, "category": null}
+{"text": "How much did I spend on food today", "intent": "fetch", "metric": "total_expense", "period": "today", "account": null, "category": "food_dining"}
+{"text": "Total expenses yesterday", "intent": "fetch", "metric": "total_expense", "period": "yesterday", "account": null, "category": null}
+{"text": "How much have I spent on petrol this week", "intent": "fetch", "metric": "total_expense", "period": "week", "account": null, "category": "fuel"}
+{"text": "How much went on medicines last month", "intent": "fetch", "metric": "total_expense", "period": "lastMonth", "account": null, "category": "medical"}
+{"text": "How much income did I get this month", "intent": "fetch", "metric": "total_income", "period": "month", "account": null, "category": null}
+{"text": "What was my total income last month", "intent": "fetch", "metric": "total_income", "period": "lastMonth", "account": null, "category": null}
+{"text": "How much salary have I received overall", "intent": "fetch", "metric": "total_income", "period": "all", "account": null, "category": "salary"}
+{"text": "What is my cash balance", "intent": "fetch", "metric": "balance", "period": "month", "account": "cash", "category": null}
+{"text": "How much money is left in Canara Bank", "intent": "fetch", "metric": "balance", "period": "month", "account": "bank", "category": null}
+{"text": "What's the outstanding on my HDFC card", "intent": "fetch", "metric": "balance", "period": "month", "account": "card", "category": null}
+{"text": "How much money do I have in total", "intent": "fetch", "metric": "total_balance", "period": "month", "account": null, "category": null}
+{"text": "Overall balance across all accounts", "intent": "fetch", "metric": "total_balance", "period": "month", "account": null, "category": null}
+{"text": "How much did I save this month", "intent": "fetch", "metric": "left", "period": "month", "account": null, "category": null}
+{"text": "How much is left after expenses last month", "intent": "fetch", "metric": "left", "period": "lastMonth", "account": null, "category": null}
+{"text": "Where did I spend the most this month", "intent": "fetch", "metric": "top_category", "period": "month", "account": null, "category": null}
+{"text": "Which category did I spend the most on last week", "intent": "fetch", "metric": "top_category", "period": "prevWeek", "account": null, "category": null}
+{"text": "Where did I spend the least this month", "intent": "fetch", "metric": "lowest_category", "period": "month", "account": null, "category": null}
+{"text": "Which category had the lowest spending last month", "intent": "fetch", "metric": "lowest_category", "period": "lastMonth", "account": null, "category": null}
+{"text": "What was my biggest expense this week", "intent": "fetch", "metric": "largest_expense", "period": "week", "account": null, "category": null}
+{"text": "What's the costliest thing I bought last month", "intent": "fetch", "metric": "largest_expense", "period": "lastMonth", "account": null, "category": null}
+{"text": "What was my smallest expense today", "intent": "fetch", "metric": "smallest_expense", "period": "today", "account": null, "category": null}
+{"text": "Cheapest single purchase this month", "intent": "fetch", "metric": "smallest_expense", "period": "month", "account": null, "category": null}
+{"text": "How many entries did I make today", "intent": "fetch", "metric": "count", "period": "today", "account": null, "category": null}
+{"text": "How many times did I order food this month", "intent": "fetch", "metric": "count", "period": "month", "account": null, "category": "food_dining"}
+{"text": "How many transactions last week", "intent": "fetch", "metric": "count", "period": "prevWeek", "account": null, "category": null}
+{"text": "Which source brought the most income this month", "intent": "fetch", "metric": "top_income_category", "period": "month", "account": null, "category": null}
+{"text": "Where did most of my income come from last month", "intent": "fetch", "metric": "top_income_category", "period": "lastMonth", "account": null, "category": null}
+{"text": "Which income source was the lowest this month", "intent": "fetch", "metric": "lowest_income_category", "period": "month", "account": null, "category": null}
+{"text": "What was my largest income this month", "intent": "fetch", "metric": "largest_income", "period": "month", "account": null, "category": null}
+{"text": "Biggest amount I received last week", "intent": "fetch", "metric": "largest_income", "period": "prevWeek", "account": null, "category": null}
+{"text": "What was the smallest income entry this month", "intent": "fetch", "metric": "smallest_income", "period": "month", "account": null, "category": null}
+{"text": "How much have I spent on groceries since I started", "intent": "fetch", "metric": "total_expense", "period": "all", "account": null, "category": "groceries"}
+{"text": "How much did I spend using the credit card this month", "intent": "fetch", "metric": "total_expense", "period": "month", "account": "card", "category": null}
+{"text": "Cash spending yesterday", "intent": "fetch", "metric": "total_expense", "period": "yesterday", "account": "cash", "category": null}
+{"text": "How much interest did I earn last month", "intent": "fetch", "metric": "total_income", "period": "lastMonth", "account": null, "category": "interest"}
+{"text": "Show my total expenses from the beginning", "intent": "fetch", "metric": "total_expense", "period": "all", "account": null, "category": null}
+{"text": "How much did I pay for rent last month", "intent": "fetch", "metric": "total_expense", "period": "lastMonth", "account": null, "category": "house_rent"}
+{"text": "How much did I spend on vegetables this week", "intent": "fetch", "metric": "total_expense", "period": "week", "account": null, "category": "vegetables_fruits"}
+{"text": "Yes, save it", "intent": "control", "value": "confirm"}
+{"text": "That's correct, go ahead", "intent": "control", "value": "confirm"}
+{"text": "Okay fine, add it", "intent": "control", "value": "confirm"}
+{"text": "No, don't save", "intent": "control", "value": "cancel"}
+{"text": "Cancel this one", "intent": "control", "value": "cancel"}
+{"text": "Leave it, not needed", "intent": "control", "value": "cancel"}
+{"text": "Undo that", "intent": "control", "value": "undo"}
+{"text": "Take back the last one", "intent": "control", "value": "undo"}
+{"text": "Close this", "intent": "control", "value": "close"}
+{"text": "Dismiss the card", "intent": "control", "value": "close"}
+{"text": "What are the options", "intent": "control", "value": "list_options"}
+{"text": "Which accounts can I choose from", "intent": "control", "value": "list_options"}
+{"text": "Cash", "intent": "followup", "amount": null, "account": "cash", "category": null, "date": null}
+{"text": "From the Canara account", "intent": "followup", "amount": null, "account": "bank", "category": null, "date": null}
+{"text": "Put it on the credit card", "intent": "followup", "amount": null, "account": "card", "category": null, "date": null}
+{"text": "It was for groceries", "intent": "followup", "amount": null, "account": null, "category": "groceries", "date": null}
+{"text": "Medical", "intent": "followup", "amount": null, "account": null, "category": "medical", "date": null}
+{"text": "It was 750", "intent": "followup", "amount": 750, "account": null, "category": null, "date": null}
+{"text": "No, it was 1,200 not 1,000", "intent": "followup", "amount": 1200, "account": null, "category": null, "date": null}
+{"text": "Actually that was yesterday", "intent": "followup", "amount": null, "account": null, "category": null, "date": "yesterday"}
+{"text": "Make it fuel, not travel", "intent": "followup", "amount": null, "account": null, "category": "fuel", "date": null}
+{"text": "Paid by GPay, it was 480", "intent": "followup", "amount": 480, "account": "bank", "category": null, "date": null}
+{"text": "Open the add expense screen", "intent": "open", "page": "add"}
+{"text": "Show me my transaction history page", "intent": "open", "page": "history"}
+{"text": "Go back to the home page", "intent": "open", "page": "home"}
+{"text": "Take me to accounts", "intent": "open", "page": "accounts"}
+{"text": "Change the language to Tamil", "intent": "language", "value": "ta"}
+{"text": "Keep the app in English", "intent": "language", "value": "en"}
+{"text": "Delete the last entry", "intent": "change", "action": "delete", "which": "last"}
+{"text": "Remove the petrol entry I added", "intent": "change", "action": "delete", "which": "match"}
+{"text": "Edit the last transaction", "intent": "change", "action": "edit", "which": "last"}
+{"text": "Change the amount of the milk entry", "intent": "change", "action": "edit", "which": "match"}
+{"text": "The previous entry is wrong, I want to correct it", "intent": "change", "action": "edit", "which": "last"}
+{"text": "Erase the 500 rupees auto entry from yesterday", "intent": "change", "action": "delete", "which": "match"}
+{"text": "Hello there Vox", "intent": "smalltalk", "topic": "greeting"}
+{"text": "How are you doing today", "intent": "smalltalk", "topic": "how_are_you"}
+{"text": "Thanks a lot Vox", "intent": "smalltalk", "topic": "thanks"}
+{"text": "How do I use this app", "intent": "smalltalk", "topic": "help"}
+{"text": "You're really helpful, great job", "intent": "smalltalk", "topic": "praise"}
+{"text": "Sorry, my mistake", "intent": "smalltalk", "topic": "sorry"}
+{"text": "What's the weather in Chennai tomorrow", "intent": "none"}
+{"text": "Who won the cricket match yesterday", "intent": "none"}

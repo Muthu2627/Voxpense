@@ -1,0 +1,160 @@
+{"text": "நேத்து காய்கறிக்கு நூத்தி இருபது ரூபா குடுத்தேன்", "intent": "create", "type": "EXPENSE", "amount": 120, "account": null, "category": "vegetables_fruits", "date": "yesterday"}
+{"text": "சரவண பவன்ல டிபன் சாப்பிட்டது 280", "intent": "create", "type": "EXPENSE", "amount": 280, "account": null, "category": "food_dining", "date": "today"}
+{"text": "பால் பாக்கெட் 52 ரூபா கேஷ்ல", "intent": "create", "type": "EXPENSE", "amount": 52, "account": "cash", "category": "milk_dairy", "date": "today"}
+{"text": "வீட்டு வாடகை பன்னிரண்டாயிரம் பேங்க்ல இருந்து கட்டினேன்", "intent": "create", "type": "EXPENSE", "amount": 12000, "account": "bank", "category": "house_rent", "date": "today"}
+{"text": "கரண்ட் பில் 1450 GPay-ல கட்டினேன்", "intent": "create", "type": "EXPENSE", "amount": 1450, "account": "bank", "category": "bills_utilities", "date": "today"}
+{"text": "ஆட்டோக்கு எழுபது ரூபா", "intent": "create", "type": "EXPENSE", "amount": 70, "account": null, "category": "travel", "date": "today"}
+{"text": "பைக்குக்கு பெட்ரோல் 400 போட்டேன்", "intent": "create", "type": "EXPENSE", "amount": 400, "account": null, "category": "fuel", "date": "today"}
+{"text": "மெடிக்கல் ஷாப்ல மாத்திரை 320", "intent": "create", "type": "EXPENSE", "amount": 320, "account": null, "category": "medical", "date": "today"}
+{"text": "பையனுக்கு ஸ்கூல் ஃபீஸ் இருபத்தஞ்சாயிரம் கட்டினேன்", "intent": "create", "type": "EXPENSE", "amount": 25000, "account": null, "category": "education", "date": "today"}
+{"text": "அரிசி மூட்டை 1350 மளிகை கடையில", "intent": "create", "type": "EXPENSE", "amount": 1350, "account": null, "category": "groceries", "date": "today"}
+{"text": "HDFC card-ல புடவை வாங்கினேன் 2800", "intent": "create", "type": "EXPENSE", "amount": 2800, "account": "card", "category": "clothes", "date": "today"}
+{"text": "சலூன்ல முடி வெட்ட நூத்தம்பது", "intent": "create", "type": "EXPENSE", "amount": 150, "account": null, "category": "personal_care", "date": "today"}
+{"text": "கோயில் உண்டியல்ல ஐநூத்தி ஒண்ணு போட்டேன்", "intent": "create", "type": "EXPENSE", "amount": 501, "account": null, "category": "gift_donation", "date": "today"}
+{"text": "கார் லோன் EMI 8200 கட்டியாச்சு", "intent": "create", "type": "EXPENSE", "amount": 8200, "account": null, "category": "emi_loan_payments", "date": "today"}
+{"text": "LIC பிரீமியம் மூவாயிரத்து நானூறு", "intent": "create", "type": "EXPENSE", "amount": 3400, "account": null, "category": "insurance", "date": "today"}
+{"text": "வீட்டு வரி 1800 கட்டினேன்", "intent": "create", "type": "EXPENSE", "amount": 1800, "account": null, "category": "taxes", "date": "today"}
+{"text": "நேத்து சினிமா டிக்கெட் 360", "intent": "create", "type": "EXPENSE", "amount": 360, "account": null, "category": "entertainment", "date": "yesterday"}
+{"text": "மிக்ஸி ரிப்பேருக்கு 400 கொடுத்தேன்", "intent": "create", "type": "EXPENSE", "amount": 400, "account": null, "category": "repairs_maintenance", "date": "today"}
+{"text": "பேங்க்ல SMS charges-னு 59 ரூபா பிடிச்சிருக்காங்க", "intent": "create", "type": "EXPENSE", "amount": 59, "account": "bank", "category": "bank_charges", "date": "today"}
+{"text": "சம்பளம் நாப்பதாயிரம் வந்துச்சு", "intent": "create", "type": "INCOME", "amount": 40000, "account": null, "category": "salary", "date": "today"}
+{"text": "பென்ஷன் பதினெட்டாயிரம் பேங்க்ல வந்துச்சு", "intent": "create", "type": "INCOME", "amount": 18000, "account": "bank", "category": "pension", "date": "today"}
+{"text": "FD வட்டி 2100 வந்தது", "intent": "create", "type": "INCOME", "amount": 2100, "account": null, "category": "interest", "date": "today"}
+{"text": "மகளிர் உரிமைத் தொகை ஆயிரம் ரூபா வந்துச்சு", "intent": "create", "type": "INCOME", "amount": 1000, "account": null, "category": "government_benefit", "date": "today"}
+{"text": "மாமா பொங்கலுக்கு ரெண்டாயிரம் குடுத்தாரு", "intent": "create", "type": "INCOME", "amount": 2000, "account": null, "category": "gift_received", "date": "today"}
+{"text": "Amazon refund 649 வந்துச்சு", "intent": "create", "type": "INCOME", "amount": 649, "account": null, "category": "refund_cashback", "date": "today"}
+{"text": "பழைய பேப்பர் வித்து 180 கிடைச்சது", "intent": "create", "type": "INCOME", "amount": 180, "account": null, "category": "sold_items", "date": "today"}
+{"text": "டியூஷன் எடுத்து மூவாயிரம் சம்பாதிச்சேன்", "intent": "create", "type": "INCOME", "amount": 3000, "account": null, "category": "other_income", "date": "today"}
+{"text": "தக்காளி வெங்காயம் 90 ரூபாய்க்கு வாங்கினேன்", "intent": "create", "type": "EXPENSE", "amount": 90, "account": null, "category": "vegetables_fruits", "date": "today"}
+{"text": "முந்தாநேத்து broadband bill 699 கட்டினேன்", "intent": "create", "type": "EXPENSE", "amount": 699, "account": null, "category": "bills_utilities", "date": "day_before"}
+{"text": "நெய் அரை கிலோ முன்னூத்தி இருபது", "intent": "create", "type": "EXPENSE", "amount": 320, "account": null, "category": "milk_dairy", "date": "today"}
+{"text": "Swiggy-ல பிரியாணி ஆர்டர் 420 UPI-ல", "intent": "create", "type": "EXPENSE", "amount": 420, "account": "bank", "category": "food_dining", "date": "today"}
+{"text": "பஸ் பாஸ் ஆயிரம் ரூபா", "intent": "create", "type": "EXPENSE", "amount": 1000, "account": null, "category": "travel", "date": "today"}
+{"text": "நேத்து கார்க்கு டீசல் ரெண்டாயிரத்து ஐநூறு", "intent": "create", "type": "EXPENSE", "amount": 2500, "account": null, "category": "fuel", "date": "yesterday"}
+{"text": "பல் டாக்டருக்கு அறுநூறு debit card-ல", "intent": "create", "type": "EXPENSE", "amount": 600, "account": "bank", "category": "medical", "date": "today"}
+{"text": "பசங்களுக்கு நோட்டு புக் பேனா 240", "intent": "create", "type": "EXPENSE", "amount": 240, "account": null, "category": "education", "date": "today"}
+{"text": "பாத்திரம் தேய்க்கிற சோப்பு, துடைப்பம் 180", "intent": "create", "type": "EXPENSE", "amount": 180, "account": null, "category": "household_items", "date": "today"}
+{"text": "குளிக்கிற சோப்பு ஷாம்பூ 260 வாங்கினேன்", "intent": "create", "type": "EXPENSE", "amount": 260, "account": null, "category": "personal_care", "date": "today"}
+{"text": "ஃப்ரெண்டுக்கு பிறந்தநாள் பரிசு வாங்க 750", "intent": "create", "type": "EXPENSE", "amount": 750, "account": null, "category": "gift_donation", "date": "today"}
+{"text": "நகைக்கடன் வட்டி 2400 கட்டினேன்", "intent": "create", "type": "EXPENSE", "amount": 2400, "account": null, "category": "emi_loan_payments", "date": "today"}
+{"text": "ஹெல்த் இன்சூரன்ஸ் பதினாலாயிரம் கிரெடிட் கார்டுல", "intent": "create", "type": "EXPENSE", "amount": 14000, "account": "card", "category": "insurance", "date": "today"}
+{"text": "இன்கம் டேக்ஸ் எட்டாயிரம் கட்டினேன்", "intent": "create", "type": "EXPENSE", "amount": 8000, "account": null, "category": "taxes", "date": "today"}
+{"text": "Netflix 199 card-ல போச்சு", "intent": "create", "type": "EXPENSE", "amount": 199, "account": "card", "category": "entertainment", "date": "today"}
+{"text": "பிளம்பருக்கு முன்னூறு கேஷா குடுத்தேன்", "intent": "create", "type": "EXPENSE", "amount": 300, "account": "cash", "category": "repairs_maintenance", "date": "today"}
+{"text": "ATM charge 23 ரூபா", "intent": "create", "type": "EXPENSE", "amount": 23, "account": null, "category": "bank_charges", "date": "today"}
+{"text": "நேத்து 500 செலவாச்சு", "intent": "create", "type": "EXPENSE", "amount": 500, "account": null, "category": null, "date": "yesterday"}
+{"text": "வாழைப்பழம் ஆப்பிள் 160", "intent": "create", "type": "EXPENSE", "amount": 160, "account": null, "category": "vegetables_fruits", "date": "today"}
+{"text": "டீக்கடையில டீ வடை 45", "intent": "create", "type": "EXPENSE", "amount": 45, "account": null, "category": "food_dining", "date": "today"}
+{"text": "கேஸ் சிலிண்டர் தொள்ளாயிரத்து அஞ்சு PhonePe-ல", "intent": "create", "type": "EXPENSE", "amount": 905, "account": "bank", "category": "bills_utilities", "date": "today"}
+{"text": "மதுரைக்கு ட்ரெயின் டிக்கெட் 1140", "intent": "create", "type": "EXPENSE", "amount": 1140, "account": null, "category": "travel", "date": "today"}
+{"text": "காட்டன் சட்டை 699", "intent": "create", "type": "EXPENSE", "amount": 699, "account": null, "category": "clothes", "date": "today"}
+{"text": "PhonePe cashback 35 வந்துச்சு", "intent": "create", "type": "INCOME", "amount": 35, "account": "bank", "category": "refund_cashback", "date": "today"}
+{"text": "பழைய ஃப்ரிட்ஜ் நாலாயிரத்து ஐநூறுக்கு வித்தேன்", "intent": "create", "type": "INCOME", "amount": 4500, "account": null, "category": "sold_items", "date": "today"}
+{"text": "தீபாவளி போனஸ் பத்தாயிரம் வந்துச்சு", "intent": "create", "type": "INCOME", "amount": 10000, "account": null, "category": "salary", "date": "today"}
+{"text": "மேல் வீட்டுக்காரங்க வாடகை 7000 குடுத்தாங்க", "intent": "create", "type": "INCOME", "amount": 7000, "account": null, "category": "other_income", "date": "today"}
+{"text": "பொண்ணு பிறந்தநாள் பரிசா GPay-ல மூவாயிரம் அனுப்பினா", "intent": "create", "type": "INCOME", "amount": 3000, "account": "bank", "category": "gift_received", "date": "today"}
+{"text": "தேங்காய் கறிவேப்பிலை 50", "intent": "create", "type": "EXPENSE", "amount": 50, "account": null, "category": "vegetables_fruits", "date": "today"}
+{"text": "தயிர் பனீர் 140", "intent": "create", "type": "EXPENSE", "amount": 140, "account": null, "category": "milk_dairy", "date": "today"}
+{"text": "நேத்து office canteen-ல lunch 90", "intent": "create", "type": "EXPENSE", "amount": 90, "account": null, "category": "food_dining", "date": "yesterday"}
+{"text": "Ola cab 340 UPI-ல", "intent": "create", "type": "EXPENSE", "amount": 340, "account": "bank", "category": "travel", "date": "today"}
+{"text": "Credit card annual fee 500 போட்டிருக்காங்க", "intent": "create", "type": "EXPENSE", "amount": 500, "account": "card", "category": "bank_charges", "date": "today"}
+{"text": "புது மொபைல் போன் பதினைஞ்சாயிரம் HDFC கார்டுல", "intent": "create", "type": "EXPENSE", "amount": 15000, "account": "card", "category": "shopping", "date": "today"}
+{"text": "பழைய புத்தகம் வித்து 400 கிடைச்சுது", "intent": "create", "type": "INCOME", "amount": 400, "account": null, "category": "sold_items", "date": "today"}
+{"text": "மொபைல் ரீசார்ஜ் 299", "intent": "create", "type": "EXPENSE", "amount": 299, "account": null, "category": "bills_utilities", "date": "today"}
+{"text": "ரெண்டாயிரத்து ஐநூறு வந்துச்சு", "intent": "create", "type": "INCOME", "amount": 2500, "account": null, "category": null, "date": "today"}
+{"text": "முந்தாநேத்து டியூஷன் ஃபீஸ் 1500", "intent": "create", "type": "EXPENSE", "amount": 1500, "account": null, "category": "education", "date": "day_before"}
+{"text": "இருமல் மருந்து 110 கேஷ்ல", "intent": "create", "type": "EXPENSE", "amount": 110, "account": "cash", "category": "medical", "date": "today"}
+{"text": "Reliance Smart-ல மளிகை சாமான் 2860 debit card-ல", "intent": "create", "type": "EXPENSE", "amount": 2860, "account": "bank", "category": "groceries", "date": "today"}
+{"text": "டோல்கேட்ல 145 கட்டினேன்", "intent": "create", "type": "EXPENSE", "amount": 145, "account": null, "category": "travel", "date": "today"}
+{"text": "சீட்டு பணம் ஒன்றரை லட்சம் வந்துச்சு", "intent": "create", "type": "INCOME", "amount": 150000, "account": null, "category": "other_income", "date": "today"}
+{"text": "பைக் சர்வீஸ்க்கு 950", "intent": "create", "type": "EXPENSE", "amount": 950, "account": null, "category": "repairs_maintenance", "date": "today"}
+{"text": "டீக்கு 30, ஆட்டோக்கு 120", "intent": "create_many", "items": [{"type": "EXPENSE", "amount": 30, "account": null, "category": "food_dining", "date": "today"}, {"type": "EXPENSE", "amount": 120, "account": null, "category": "travel", "date": "today"}]}
+{"text": "நேத்து காய்கறி 350, பால் 60", "intent": "create_many", "items": [{"type": "EXPENSE", "amount": 350, "account": null, "category": "vegetables_fruits", "date": "yesterday"}, {"type": "EXPENSE", "amount": 60, "account": null, "category": "milk_dairy", "date": "yesterday"}]}
+{"text": "சம்பளம் முப்பத்தஞ்சாயிரம் பேங்க்ல வந்துச்சு, வாடகை ஒன்பதாயிரம் கேஷா குடுத்தேன்", "intent": "create_many", "items": [{"type": "INCOME", "amount": 35000, "account": "bank", "category": "salary", "date": "today"}, {"type": "EXPENSE", "amount": 9000, "account": "cash", "category": "house_rent", "date": "today"}]}
+{"text": "petrol 300 cash-ல, lunch 220 card-ல", "intent": "create_many", "items": [{"type": "EXPENSE", "amount": 300, "account": "cash", "category": "fuel", "date": "today"}, {"type": "EXPENSE", "amount": 220, "account": "card", "category": "food_dining", "date": "today"}]}
+{"text": "மாத்திரை 380, டாக்டர் ஃபீஸ் 500", "intent": "create_many", "items": [{"type": "EXPENSE", "amount": 380, "account": null, "category": "medical", "date": "today"}, {"type": "EXPENSE", "amount": 500, "account": null, "category": "medical", "date": "today"}]}
+{"text": "cashback 100 வந்துச்சு, ட்ரெஸ் எடுக்க ரெண்டாயிரம் செலவு", "intent": "create_many", "items": [{"type": "INCOME", "amount": 100, "account": null, "category": "refund_cashback", "date": "today"}, {"type": "EXPENSE", "amount": 2000, "account": null, "category": "clothes", "date": "today"}]}
+{"text": "கரண்ட் பில் 1100, மொபைல் ரீசார்ஜ் 239", "intent": "create_many", "items": [{"type": "EXPENSE", "amount": 1100, "account": null, "category": "bills_utilities", "date": "today"}, {"type": "EXPENSE", "amount": 239, "account": null, "category": "bills_utilities", "date": "today"}]}
+{"text": "மளிகை 1800, பழம் 240, தயிர் 40", "intent": "create_many", "items": [{"type": "EXPENSE", "amount": 1800, "account": null, "category": "groceries", "date": "today"}, {"type": "EXPENSE", "amount": 240, "account": null, "category": "vegetables_fruits", "date": "today"}, {"type": "EXPENSE", "amount": 40, "account": null, "category": "milk_dairy", "date": "today"}]}
+{"text": "இந்த மாசம் எவ்ளோ செலவு பண்ணிருக்கேன்", "intent": "fetch", "metric": "total_expense", "period": "month", "account": null, "category": null}
+{"text": "போன வாரம் மொத்த செலவு எவ்ளோ", "intent": "fetch", "metric": "total_expense", "period": "prevWeek", "account": null, "category": null}
+{"text": "இன்னைக்கு சாப்பாட்டுக்கு எவ்ளோ ஆச்சு", "intent": "fetch", "metric": "total_expense", "period": "today", "account": null, "category": "food_dining"}
+{"text": "நேத்து எவ்ளோ செலவு", "intent": "fetch", "metric": "total_expense", "period": "yesterday", "account": null, "category": null}
+{"text": "இந்த வாரம் பெட்ரோலுக்கு எவ்ளோ போச்சு", "intent": "fetch", "metric": "total_expense", "period": "week", "account": null, "category": "fuel"}
+{"text": "போன மாசம் மருந்துக்கு எவ்ளோ செலவாச்சு", "intent": "fetch", "metric": "total_expense", "period": "lastMonth", "account": null, "category": "medical"}
+{"text": "இந்த மாசம் வருமானம் எவ்ளோ", "intent": "fetch", "metric": "total_income", "period": "month", "account": null, "category": null}
+{"text": "போன மாசம் மொத்த income எவ்ளோ", "intent": "fetch", "metric": "total_income", "period": "lastMonth", "account": null, "category": null}
+{"text": "இதுவரைக்கும் சம்பளம் மொத்தம் எவ்ளோ வந்திருக்கு", "intent": "fetch", "metric": "total_income", "period": "all", "account": null, "category": "salary"}
+{"text": "கையில கேஷ் எவ்ளோ இருக்கு", "intent": "fetch", "metric": "balance", "period": "month", "account": "cash", "category": null}
+{"text": "Canara Bank-ல எவ்ளோ பணம் இருக்கு", "intent": "fetch", "metric": "balance", "period": "month", "account": "bank", "category": null}
+{"text": "கிரெடிட் கார்டுல எவ்ளோ பாக்கி இருக்கு", "intent": "fetch", "metric": "balance", "period": "month", "account": "card", "category": null}
+{"text": "மொத்தமா என்கிட்ட எவ்ளோ பணம் இருக்கு", "intent": "fetch", "metric": "total_balance", "period": "month", "account": null, "category": null}
+{"text": "எல்லா account-லயும் சேர்த்து balance எவ்ளோ", "intent": "fetch", "metric": "total_balance", "period": "month", "account": null, "category": null}
+{"text": "இந்த மாசம் எவ்ளோ மிச்சம்", "intent": "fetch", "metric": "left", "period": "month", "account": null, "category": null}
+{"text": "போன மாசம் செலவு போக எவ்ளோ மிஞ்சுச்சு", "intent": "fetch", "metric": "left", "period": "lastMonth", "account": null, "category": null}
+{"text": "இந்த மாசம் எதுக்கு அதிகமா செலவாச்சு", "intent": "fetch", "metric": "top_category", "period": "month", "account": null, "category": null}
+{"text": "போன வாரம் எந்த வகையில அதிக செலவு", "intent": "fetch", "metric": "top_category", "period": "prevWeek", "account": null, "category": null}
+{"text": "இந்த மாசம் எதுக்கு கம்மியா செலவு பண்ணேன்", "intent": "fetch", "metric": "lowest_category", "period": "month", "account": null, "category": null}
+{"text": "போன மாசம் குறைஞ்ச செலவு எந்த வகை", "intent": "fetch", "metric": "lowest_category", "period": "lastMonth", "account": null, "category": null}
+{"text": "இந்த வாரம் பெரிய செலவு எது", "intent": "fetch", "metric": "largest_expense", "period": "week", "account": null, "category": null}
+{"text": "போன மாசம் அதிக விலைக்கு வாங்கினது எது", "intent": "fetch", "metric": "largest_expense", "period": "lastMonth", "account": null, "category": null}
+{"text": "இன்னைக்கு சின்ன செலவு எது", "intent": "fetch", "metric": "smallest_expense", "period": "today", "account": null, "category": null}
+{"text": "இந்த மாசம் போட்ட entry-லயே சின்ன தொகை செலவு எது", "intent": "fetch", "metric": "smallest_expense", "period": "month", "account": null, "category": null}
+{"text": "இன்னைக்கு எத்தனை entry போட்டேன்", "intent": "fetch", "metric": "count", "period": "today", "account": null, "category": null}
+{"text": "இந்த மாசம் எத்தனை தடவை hotel-ல சாப்பிட்டேன்", "intent": "fetch", "metric": "count", "period": "month", "account": null, "category": "food_dining"}
+{"text": "போன வாரம் எத்தனை transactions", "intent": "fetch", "metric": "count", "period": "prevWeek", "account": null, "category": null}
+{"text": "இந்த மாசம் எந்த வழியில அதிக வருமானம் வந்துச்சு", "intent": "fetch", "metric": "top_income_category", "period": "month", "account": null, "category": null}
+{"text": "போன மாசம் அதிகமா income எங்கிருந்து வந்தது", "intent": "fetch", "metric": "top_income_category", "period": "lastMonth", "account": null, "category": null}
+{"text": "இந்த மாசம் கம்மியா வருமானம் வந்தது எதுல இருந்து", "intent": "fetch", "metric": "lowest_income_category", "period": "month", "account": null, "category": null}
+{"text": "இந்த மாசம் வந்ததுலயே பெரிய தொகை எது", "intent": "fetch", "metric": "largest_income", "period": "month", "account": null, "category": null}
+{"text": "போன வாரம் வந்த அதிகபட்ச வரவு எவ்ளோ", "intent": "fetch", "metric": "largest_income", "period": "prevWeek", "account": null, "category": null}
+{"text": "இந்த மாசம் வந்த சின்ன வரவு எது", "intent": "fetch", "metric": "smallest_income", "period": "month", "account": null, "category": null}
+{"text": "ஆரம்பத்துல இருந்து மளிகைக்கு மொத்தம் எவ்ளோ", "intent": "fetch", "metric": "total_expense", "period": "all", "account": null, "category": "groceries"}
+{"text": "இந்த மாசம் கார்டுல எவ்ளோ செலவு பண்ணேன்", "intent": "fetch", "metric": "total_expense", "period": "month", "account": "card", "category": null}
+{"text": "நேத்து கேஷ்ல எவ்ளோ செலவு", "intent": "fetch", "metric": "total_expense", "period": "yesterday", "account": "cash", "category": null}
+{"text": "போன மாசம் வட்டி எவ்ளோ வந்துச்சு", "intent": "fetch", "metric": "total_income", "period": "lastMonth", "account": null, "category": "interest"}
+{"text": "இதுவரைக்கும் மொத்த செலவு எவ்ளோ", "intent": "fetch", "metric": "total_expense", "period": "all", "account": null, "category": null}
+{"text": "போன மாசம் வாடகைக்கு எவ்ளோ குடுத்தேன்", "intent": "fetch", "metric": "total_expense", "period": "lastMonth", "account": null, "category": "house_rent"}
+{"text": "இந்த வாரம் காய்கறிக்கு எவ்ளோ", "intent": "fetch", "metric": "total_expense", "period": "week", "account": null, "category": "vegetables_fruits"}
+{"text": "ஆமா, சேவ் பண்ணு", "intent": "control", "value": "confirm"}
+{"text": "சரி, போடு", "intent": "control", "value": "confirm"}
+{"text": "correct-ஆ இருக்கு, ok", "intent": "control", "value": "confirm"}
+{"text": "வேண்டாம்", "intent": "control", "value": "cancel"}
+{"text": "இதை cancel பண்ணிடு", "intent": "control", "value": "cancel"}
+{"text": "விடு, சேமிக்க வேண்டாம்", "intent": "control", "value": "cancel"}
+{"text": "அதை undo பண்ணு", "intent": "control", "value": "undo"}
+{"text": "கடைசியா பண்ணத திருப்பி எடு", "intent": "control", "value": "undo"}
+{"text": "மூடிடு", "intent": "control", "value": "close"}
+{"text": "இந்த கார்டை close பண்ணு", "intent": "control", "value": "close"}
+{"text": "என்னென்ன ஆப்ஷன் இருக்கு", "intent": "control", "value": "list_options"}
+{"text": "எந்தெந்த account-ல போடலாம்", "intent": "control", "value": "list_options"}
+{"text": "கேஷ்", "intent": "followup", "amount": null, "account": "cash", "category": null, "date": null}
+{"text": "பேங்க்ல இருந்து", "intent": "followup", "amount": null, "account": "bank", "category": null, "date": null}
+{"text": "credit card-ல", "intent": "followup", "amount": null, "account": "card", "category": null, "date": null}
+{"text": "மளிகை சாமான்", "intent": "followup", "amount": null, "account": null, "category": "groceries", "date": null}
+{"text": "மருந்து", "intent": "followup", "amount": null, "account": null, "category": "medical", "date": null}
+{"text": "எழுநூத்தி ஐம்பது", "intent": "followup", "amount": 750, "account": null, "category": null, "date": null}
+{"text": "இல்ல, ஆயிரம் இல்ல ஆயிரத்து இருநூறு", "intent": "followup", "amount": 1200, "account": null, "category": null, "date": null}
+{"text": "அது நேத்து", "intent": "followup", "amount": null, "account": null, "category": null, "date": "yesterday"}
+{"text": "travel இல்ல, petrol-னு போடு", "intent": "followup", "amount": null, "account": null, "category": "fuel", "date": null}
+{"text": "GPay-ல 480", "intent": "followup", "amount": 480, "account": "bank", "category": null, "date": null}
+{"text": "செட்டிங்ஸ் திற", "intent": "open", "page": "settings"}
+{"text": "home page-க்கு போ", "intent": "open", "page": "home"}
+{"text": "புது செலவு சேர்க்கிற பக்கத்தை திற", "intent": "open", "page": "add"}
+{"text": "history பக்கத்துக்கு போ", "intent": "open", "page": "history"}
+{"text": "இங்கிலீஷ்ல பேசு", "intent": "language", "value": "en"}
+{"text": "தமிழுக்கு மாத்து", "intent": "language", "value": "ta"}
+{"text": "கடைசி entry-ஐ அழி", "intent": "change", "action": "delete", "which": "last"}
+{"text": "பெட்ரோல் entry-ஐ நீக்கிடு", "intent": "change", "action": "delete", "which": "match"}
+{"text": "கடைசியா போட்டதை மாத்தணும்", "intent": "change", "action": "edit", "which": "last"}
+{"text": "பால் entry-ல தொகையை மாத்து", "intent": "change", "action": "edit", "which": "match"}
+{"text": "முன்னாடி போட்டது தப்பு, திருத்தணும்", "intent": "change", "action": "edit", "which": "last"}
+{"text": "நேத்து போட்ட ஆட்டோ 120-ஐ delete பண்ணு", "intent": "change", "action": "delete", "which": "match"}
+{"text": "வணக்கம் Vox", "intent": "smalltalk", "topic": "greeting"}
+{"text": "நீ யாரு", "intent": "smalltalk", "topic": "who_are_you"}
+{"text": "ரொம்ப நன்றி", "intent": "smalltalk", "topic": "thanks"}
+{"text": "சரி, அப்புறம் பேசலாம்", "intent": "smalltalk", "topic": "bye"}
+{"text": "உன்னால என்னென்ன பண்ண முடியும்", "intent": "smalltalk", "topic": "help"}
+{"text": "எப்படி இருக்க", "intent": "smalltalk", "topic": "how_are_you"}
+{"text": "நாளைக்கு மழை வருமா", "intent": "none"}
+{"text": "இன்னைக்கு என்ன சமையல் பண்ணலாம்", "intent": "none"}

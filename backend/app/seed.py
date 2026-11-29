@@ -19,6 +19,7 @@ from datetime import date, timedelta
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from .i18n import key_for
 from .models import (
     Account,
     AccountType,
@@ -134,6 +135,11 @@ CATEGORIES: dict[str, dict] = {
                          keywords=["other income", "மற்ற வருமானம்"]),
 }
 
+# Every category the app creates gets a stable key ("Food & dining" -> "food_dining"):
+# the screen and spoken replies show its name in the app language (app/i18n.py).
+for _row in CATEGORIES.values():
+    _row["key"] = key_for(_row["name"])
+
 # --- entries -----------------------------------------------------------------
 # (days ago, category key, rupees, account key, note, source)
 EXPENSES: list[tuple[int, str, int, str, str, EntrySource]] = [
@@ -210,6 +216,16 @@ def ensure_baseline(db: Session) -> bool:
     if db.scalar(select(Category.id).limit(1)) is None:
         db.add_all(Category(sort_order=i, **row) for i, row in enumerate(CATEGORIES.values()))
         inserted = True
+    else:
+        # A database from before category keys: give the app's own categories their key.
+        system = {row["name"].lower(): row["key"] for row in CATEGORIES.values()}
+        used = set(db.scalars(select(Category.key).where(Category.key.is_not(None))).all())
+        for cat in db.scalars(select(Category).where(Category.key.is_(None))).all():
+            key = system.get(cat.name.lower())
+            if key and key not in used:
+                cat.key = key
+                used.add(key)
+                inserted = True
     if inserted:
         db.commit()
     return inserted

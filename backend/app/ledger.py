@@ -32,6 +32,41 @@ def balances_paise(db: Session) -> dict[int, int]:
     return {a.id: a.opening_paise + movement.get(a.id, 0) for a in accounts}
 
 
+def balance_problem(
+    db: Session,
+    account_id: int,
+    kind: EntryKind,
+    amount_paise: int,
+    replacing: Transaction | None = None,
+    also: list[tuple[int, EntryKind, int]] | None = None,
+) -> tuple[str, int] | None:
+    """Would this entry break the account's balance? None when it is fine, else (code, balance now).
+
+    - Cash, bank, UPI, debit card, investment, other: an expense may not take the balance below zero
+      ("not_enough_balance").
+    - Credit card, loan (money owed, balance at or below zero): income may not take it above zero,
+      i.e. paying more than is due ("more_than_due").
+
+    `replacing`: the saved entry being edited (its old effect is taken out first).
+    `also`: other entries saved together with this one, as (account_id, kind, paise), checked in order.
+    """
+    account = db.get(Account, account_id)
+    if account is None:
+        return None
+    balance = balances_paise(db).get(account_id, account.opening_paise)
+    if replacing is not None and replacing.account_id == account_id:
+        balance -= replacing.amount_paise if replacing.type == EntryKind.INCOME else -replacing.amount_paise
+    for other_id, other_kind, other_paise in also or []:
+        if other_id == account_id:
+            balance += other_paise if other_kind == EntryKind.INCOME else -other_paise
+    after = balance + amount_paise if kind == EntryKind.INCOME else balance - amount_paise
+    if not account.is_owed and kind == EntryKind.EXPENSE and after < 0:
+        return "not_enough_balance", balance
+    if account.is_owed and kind == EntryKind.INCOME and after > 0:
+        return "more_than_due", balance
+    return None
+
+
 def account_out(account: Account, balance_paise: int) -> AccountOut:
     """Build the API shape for one account, converting paise to rupees."""
     return AccountOut(
@@ -158,14 +193,16 @@ def totals_paise(
     return int(income), int(expense), int(count)
 
 
-def spend_by(db: Session, group: ColumnElement[int], start: date | None, end: date | None) -> list[tuple[int, int]]:
-    """Expense total per group (Transaction.category_id or Transaction.account_id), biggest first.
+def spend_by(db: Session, group: ColumnElement[int], start: date | None, end: date | None,
+             kind: EntryKind = EntryKind.EXPENSE) -> list[tuple[int, int]]:
+    """Expense (or, with kind=INCOME, income) total per group (Transaction.category_id or
+    Transaction.account_id), biggest first.
 
-    Only groups with spending are returned, so the Home tables never show ₹0 rows.
+    Only groups with entries are returned, so the Home tables never show ₹0 rows.
     """
     rows = db.execute(
         select(group, func.sum(Transaction.amount_paise))
-        .where(*_conditions(start, end, kind=EntryKind.EXPENSE))
+        .where(*_conditions(start, end, kind=kind))
         .group_by(group)
         .order_by(func.sum(Transaction.amount_paise).desc())
     ).all()

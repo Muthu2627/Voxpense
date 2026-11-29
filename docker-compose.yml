@@ -9,6 +9,8 @@ services:
       # Read from a .env file next to this file when present. Empty otherwise,
       # and the voice assistant then uses the built-in parser instead of Gemini.
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
+      GEMMA_MODEL: ${GEMMA_MODEL:-}
       APP_ENV: ${APP_ENV:-development}
       LOG_AI_TEXT: ${LOG_AI_TEXT:-false}
     volumes:

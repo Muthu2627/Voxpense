@@ -21,7 +21,15 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Literal, Protocol
 
-ToolName = Literal["create_transaction", "fetch_report", "ask_followup"]
+# create_many: several entries in one sentence, args {"items": [create_transaction args, ...]}
+# control: yes / no / undo / close / list_options said in words, args {"intent": ...}
+# change_transaction: edit or delete a saved entry, args {"action", "which", "find", "changes"}
+# chat: small talk ("how are you", "thank you", "what can you do"), args {"topic": ...}
+# create_account: a new account, args {"name", "type", "opening"} (any may be missing)
+# find_entries: read saved entries out, args {"which": "last"|"all", "period", "date", "category_id",
+#               "account_id", "type"}
+ToolName = Literal["create_transaction", "create_many", "fetch_report", "control", "change_transaction",
+                   "ask_followup", "chat", "create_account", "find_entries"]
 
 
 @dataclass
@@ -39,6 +47,7 @@ class CategoryRef:
     kind: str  # "EXPENSE" or "INCOME"
     name: str
     keywords: list[str]
+    key: str | None = None  # system categories: "food_dining"; None for the user's own
 
 
 @dataclass
@@ -53,8 +62,15 @@ class Context:
     # The partly filled card from an earlier "ask" turn, if any. When present,
     # the new text is the answer to a follow-up (or a correction to a card).
     pending: dict[str, Any] | None = None
+    # Several draft cards from one sentence, when the user is answering about them.
+    pending_items: list[dict[str, Any]] | None = None
     # Earlier turns: [{"role": "user"|"assistant", "text": "..."}]
     history: list[dict[str, str]] = field(default_factory=list)
+    # The entry the last answer was about ({id, type, amount, category_id, ...}), so
+    # "delete it" / "change it to 300" know which one.
+    focus: dict[str, Any] | None = None
+    # An account being added by voice: {"name", "type", "opening"}.
+    new_account: dict[str, Any] | None = None
 
 
 @dataclass
@@ -70,17 +86,48 @@ class Understander(Protocol):
         """Return a ToolCall, or None when the sentence was not understood."""
 
 
+class ChainUnderstander:
+    """Try each understander in order; the first one that answers wins.
+
+    An understander that raises (rate limit, timeout, outage) is skipped. One
+    that answers None ("not understood") ends the chain: a weaker engine will
+    not do better on the same sentence. `name` is the engine that answered,
+    so the route logs the right one.
+    """
+
+    def __init__(self, steps: list[Understander]) -> None:
+        self.steps = steps
+        self.name = steps[0].name
+
+    def understand(self, text: str, ctx: Context) -> ToolCall | None:
+        import logging
+
+        for step in self.steps:
+            try:
+                call = step.understand(text, ctx)
+            except Exception as exc:  # noqa: BLE001 - any failure: next engine
+                logging.getLogger("voxpense.ai").warning("%s failed, trying the next engine: %s", step.name, exc)
+                continue
+            self.name = step.name
+            return call
+        self.name = self.steps[-1].name
+        return None
+
+
 def get_understander() -> Understander:
-    """Gemini when a key is set and the module is implemented, else the rule-based parser."""
+    """Gemini -> Gemma -> rule-based parser when a key is set; the parser alone otherwise."""
     from ..config import settings
-
-    if settings.gemini_key_set:
-        try:
-            from .gemini import GeminiUnderstander
-
-            return GeminiUnderstander(settings.gemini_api_key)
-        except NotImplementedError:
-            pass  # Muthu's module is not in yet; keep the app working with the parser
     from .parser import RuleBasedParser
 
-    return RuleBasedParser()
+    if not settings.gemini_key_set:
+        return RuleBasedParser()
+
+    from .gemini import GeminiUnderstander
+
+    key = settings.gemini_api_key
+    return ChainUnderstander([
+        # The API refuses deadlines under 10 s.
+        GeminiUnderstander(key, settings.gemini_model, "gemini", timeout_ms=10000),
+        GeminiUnderstander(key, settings.gemma_model, "gemma", timeout_ms=15000, system_instruction=False),
+        RuleBasedParser(),
+    ])

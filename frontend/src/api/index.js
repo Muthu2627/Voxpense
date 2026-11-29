@@ -125,6 +125,60 @@ export function deleteTransaction(id) {
   return request("DELETE", `/transactions/${id}`);
 }
 
+/** DELETE /api/transactions/{id}?reason=undo — the voice panel's undo; marks the request UNDONE. */
+export function undoTransaction(id) {
+  return request("DELETE", `/transactions/${id}`, { query: { reason: "undo" } });
+}
+
+/** DELETE /api/transactions/{id}?ai_request_id — deleted by voice ("delete the last entry"); closes that request. */
+export function deleteTransactionByVoice(id, aiRequestId) {
+  return request("DELETE", `/transactions/${id}`, { query: { ai_request_id: aiRequestId } });
+}
+
+// ---------- voice ----------
+
+/**
+ * POST /api/ai — one turn of the voice loop.
+ * body: { text, mode: "speech"|"text", lang: "en"|"ta", request_id?, pending?, history?, pick? }
+ *   pick: { field: "account"|"category", id } when an option button was tapped.
+ * Returns { action: ask|confirm|answer|error, request_id, engine, speak_text, card, missing,
+ *           options, unusual, usual_amount, answer, error_code }.
+ */
+export function askAi(body) {
+  return request("POST", "/ai", { body });
+}
+
+/**
+ * POST /api/stt?lang — one recorded sentence (16 kHz WAV bytes) to text, for browsers
+ * without their own recogniser. Returns the words; throws ApiError (code "stt_unavailable"
+ * without a Gemini key, "stt_busy" when the model is busy).
+ */
+export async function speechToText(wavBytes, lang) {
+  let response;
+  try {
+    response = await fetch(`/api/stt?lang=${lang === "ta" ? "ta" : "en"}`, {
+      method: "POST",
+      headers: { "Content-Type": "audio/wav" },
+      body: wavBytes,
+    });
+  } catch {
+    throw new ApiError(0, { detail: "The server could not be reached.", code: "network_error" });
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new ApiError(response.status, data);
+  return data.text ?? "";
+}
+
+/** GET /api/ai-requests?limit — the voice usage log, newest first (Settings). */
+export function getAiRequests(limit = 50) {
+  return request("GET", "/ai-requests", { query: { limit } });
+}
+
+/** PATCH /api/ai-requests/{id} — close a request that ended without a save: { outcome: "CANCELLED"|"FAILED" }. */
+export function closeAiRequest(id, outcome) {
+  return request("PATCH", `/ai-requests/${id}`, { body: { outcome } });
+}
+
 // ---------- home ----------
 
 /**

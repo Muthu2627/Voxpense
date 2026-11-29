@@ -22,11 +22,14 @@ def list_requests(limit: int = Query(default=50, ge=1, le=500), db: Session = De
 
 @router.patch("/{request_id}", response_model=AiRequestOut)
 def patch_request(request_id: int, body: AiRequestPatch, db: Session = Depends(get_db)) -> AiRequestOut:
-    """Record how a request ended when nothing was saved: CANCELLED ("no") or FAILED (not understood twice)."""
+    """Record how a request ended when no entry was saved: CANCELLED ("no"), FAILED (not understood twice),
+    CONFIRMED (an account added by voice) or UNDONE (that account removed again)."""
     req = db.get(AiRequest, request_id)
     if req is None:
         raise not_found("AI request", request_id)
     req.outcome = RequestOutcome(body.outcome)
+    if req.outcome == RequestOutcome.CONFIRMED:  # e.g. an account added by voice
+        req.ended_well()
     if body.followups is not None:
         req.followups = body.followups
     if body.edited is not None:

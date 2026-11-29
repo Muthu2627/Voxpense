@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { getMeta, getSummary } from "../api/index.js";
-import MicIcon from "../assets/svgs/mic.svg?react";
+import VoiceIcon from "../assets/svgs/voice.svg?react";
 import Alert from "../components/Alert.jsx";
 import EntryRow from "../components/EntryRow.jsx";
 import PageLoader from "../components/PageLoader.jsx";
@@ -10,6 +10,7 @@ import SpendTable from "../components/SpendTable.jsx";
 import { accountName, accountTypeName } from "../utils/accounts.js";
 import { categoryName } from "../utils/categories.js";
 import { formatRange } from "../utils/date.js";
+import { useVoice } from "../voice/VoiceContext.jsx";
 import { accountIcon, categoryIcon } from "../utils/icons.js";
 import { formatINR } from "../utils/money.js";
 
@@ -45,6 +46,7 @@ function BalanceRow({ account, balance: { balance, is_owed: owed } }) {
 
 export default function Home() {
   const { t } = useTranslation();
+  const { openVoice } = useVoice();
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const period = HOME_PERIODS.includes(params.get("period")) ? params.get("period") : DEFAULT_PERIOD;
@@ -117,15 +119,17 @@ export default function Home() {
 
   return (
     <div className="home">
-      <Link to="/speak" className="say-cta">
+      <button type="button" className="say-cta" onClick={openVoice}>
         <span className="mic">
-          <MicIcon />
+          <VoiceIcon />
         </span>
         <span>
-          <strong>{t("home.sayCta")}</strong>
+          <strong>
+            {t("home.sayCta")} <span className="ai-badge">{t("nav.aiBadge")}</span>
+          </strong>
           <em>{t("home.sayExample")}</em>
         </span>
-      </Link>
+      </button>
 
       {/* Everything that depends on the period sits in this one panel, under
           its switch, so it is clear what Today / This week / This month change. */}

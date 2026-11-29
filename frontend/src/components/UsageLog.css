@@ -1,0 +1,68 @@
+/* Settings › Voice usage */
+.usage { display: flex; flex-direction: column; gap: 14px; }
+
+.usage-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 8px;
+}
+
+.usage-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--sunk);
+}
+
+.usage-tile strong { font-size: 1.375rem; line-height: 1.2; }
+.usage-tile strong small { font-size: 0.8125rem; font-weight: 600; color: var(--ink-2); }
+.usage-tile.tile-good { border-left: 4px solid var(--income); }
+.usage-tile.tile-warn { border-left: 4px solid #d99a00; }
+.usage-tile.tile-bad { border-left: 4px solid var(--expense); }
+.usage-tile.tile-muted { border-left: 4px solid var(--line); }
+.usage-total { margin: 0; font-weight: 600; }
+.usage-tile span { font-size: 0.8125rem; color: var(--ink-2); }
+
+.usage-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.usage-head h3 { margin: 0; font-size: 0.9375rem; }
+
+.usage-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  max-height: 340px; /* the latest 10 scroll inside the card */
+  overflow-y: auto;
+}
+
+.usage-row { display: flex; flex-direction: column; gap: 4px; padding: 10px 14px; }
+.usage-row + .usage-row { border-top: 1px solid var(--line); }
+
+.usage-main { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.usage-what { font-weight: 600; }
+.usage-time { margin-left: auto; font-size: 0.875rem; color: var(--ink-2); }
+
+.usage-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.8125rem; color: var(--ink-2); }
+
+.usage-outcome {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.tone-good { background: var(--income-soft); color: var(--income); }
+.tone-warn { background: #fff4d6; color: #6b4b00; }
+.tone-bad { background: var(--expense-soft); color: var(--expense); }
+.tone-muted { background: var(--sunk); color: var(--ink-2); }
+
+/* Phrases to improve: the exact words of requests that went wrong */
+.usage-actions { display: flex; gap: 6px; }
+.usage-help { margin: -6px 0 0; }
+.usage-said { margin: 0; padding-left: 20px; font-size: 0.9375rem; overflow-wrap: anywhere; }
+.usage-reply { margin: 0; font-size: 0.8125rem; color: var(--ink-2); overflow-wrap: anywhere; }

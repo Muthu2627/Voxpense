@@ -12,6 +12,13 @@ const KNOWN = {
 };
 
 export function errorMessage(error, fallbackKey) {
+  // An entry that would take cash / bank below zero, or a credit card above zero.
+  if (error?.code === "not_enough_balance" || error?.code === "more_than_due") {
+    const amount = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(Math.abs(error.data?.balance ?? 0));
+    return error.code === "not_enough_balance"
+      ? i18n.t("entry.notEnough", { balance: error.data?.balance > 0 ? amount : "0" })
+      : i18n.t("entry.moreThanDue", { due: amount });
+  }
   if (error?.code === "account_in_use") {
     const count = error.data?.entry_count ?? 0;
     return count === 1 ? i18n.t("accountForm.inUseOne") : i18n.t("accountForm.inUseMany", { count });

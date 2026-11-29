@@ -19,7 +19,7 @@ from . import db as database
 from .ai.engine import get_understander
 from .config import settings
 from .errors import install_error_handlers
-from .routers import accounts, admin, ai, ai_requests, meta, summary, transactions
+from .routers import accounts, admin, ai, ai_requests, meta, stt, summary, transactions
 from .seed import ensure_baseline
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
@@ -42,6 +42,7 @@ app.include_router(transactions.router)
 app.include_router(summary.router)
 app.include_router(ai.router)
 app.include_router(ai_requests.router)
+app.include_router(stt.router)
 app.include_router(admin.router)
 
 

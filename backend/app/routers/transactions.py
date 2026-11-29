@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..errors import ApiError, not_found
-from ..ledger import PERIODS, _conditions, resolve_period, totals_paise
+from ..ledger import PERIODS, _conditions, balance_problem, resolve_period, totals_paise
 from ..models import Account, AiRequest, Category, EntryKind, RequestOutcome, Transaction
 from ..schemas import (
     DateRange,
@@ -66,6 +66,23 @@ def _validate_refs(db: Session, body: TransactionIn) -> None:
         )
 
 
+def _check_balance(db: Session, body: TransactionIn, replacing: Transaction | None = None) -> None:
+    """No expense that takes cash / bank / UPI below zero, no income that takes a credit card or
+    loan above zero (paying more than is due). See ledger.balance_problem."""
+    problem = balance_problem(db, body.account_id, body.type, paise(body.amount), replacing)
+    if problem is None:
+        return
+    code, balance = problem
+    account = db.get(Account, body.account_id)
+    if code == "not_enough_balance":
+        detail = (f"{account.name} has only ₹{rupees(max(balance, 0)):,.0f}. This expense would take it below zero; "
+                  "choose another account or change the amount.")
+    else:
+        detail = (f"Only ₹{rupees(-min(balance, 0)):,.0f} is due on {account.name}. This would take it above zero; "
+                  "change the amount or the account.")
+    raise ApiError(422, detail, code, field="amount", balance=rupees(balance), account_id=account.id)
+
+
 def _apply(row: Transaction, body: TransactionIn) -> None:
     row.type = body.type
     row.amount_paise = paise(body.amount)
@@ -100,6 +117,7 @@ def _link_request(db: Session, row: Transaction, request_id: int | None) -> None
         raise ApiError(422, f"AI request {request_id} does not exist.", "unknown_request", field="ai_request_id")
     row.ai_request_id = req.id
     req.outcome = RequestOutcome.EDITED if req.edited else RequestOutcome.CONFIRMED
+    req.ended_well()
     req.transaction_id = row.id
 
 
@@ -147,6 +165,7 @@ def list_transactions(
 @router.post("", response_model=TransactionOut, status_code=status.HTTP_201_CREATED)
 def create_transaction(body: TransactionIn, db: Session = Depends(get_db)) -> TransactionOut:
     _validate_refs(db, body)
+    _check_balance(db, body)
     row = Transaction()
     _apply(row, body)
     db.add(row)
@@ -161,7 +180,14 @@ def create_transaction(body: TransactionIn, db: Session = Depends(get_db)) -> Tr
 def update_transaction(transaction_id: int, body: TransactionIn, db: Session = Depends(get_db)) -> TransactionOut:
     row = _find(db, transaction_id)
     _validate_refs(db, body)
+    _check_balance(db, body, replacing=row)
     _apply(row, body)
+    if body.ai_request_id is not None:  # an entry changed by voice: close that request
+        req = db.get(AiRequest, body.ai_request_id)
+        if req is not None:
+            req.outcome = RequestOutcome.EDITED if req.edited else RequestOutcome.CONFIRMED
+            req.ended_well()
+            req.transaction_id = row.id
     db.commit()
     db.refresh(row)
     return _out(row)
@@ -171,9 +197,15 @@ def update_transaction(transaction_id: int, body: TransactionIn, db: Session = D
 def delete_transaction(
     transaction_id: int,
     reason: str | None = Query(default=None, description='"undo" when removed from the voice panel\'s undo button'),
+    ai_request_id: int | None = Query(default=None, description="voice request that asked for this delete"),
     db: Session = Depends(get_db),
 ) -> Response:
     row = _find(db, transaction_id)
+    if ai_request_id is not None:  # deleted by voice ("delete the last entry"): close that request
+        req = db.get(AiRequest, ai_request_id)
+        if req is not None:
+            req.outcome = RequestOutcome.CONFIRMED
+            req.ended_well()
     if reason == "undo" and row.ai_request_id is not None:
         req = db.get(AiRequest, row.ai_request_id)
         if req is not None:
