@@ -2,7 +2,7 @@
 
 Team lead: Muthu · Last updated: 28 Nov 2026
 
-Voxpense (previously "Pesu Kanakku") is a voice-first household money notebook. This file collects every decision made during planning, the final Round 1 submissions, the Round 2 prototype plan, and the clickable UI prototype (section 8, full HTML in Appendix A).
+Voxpense (previously "Pesu Kanakku") is a voice-first household money notebook. This file collects every decision made during planning, the final Round 1 submissions, the Round 2 prototype plan, the clickable UI prototype (section 8, full HTML in Appendix A), and the decisions made after it: repo, Wispr Flow, AI key, theme and final categories (section 9), the five-stage AI voice loop as planned (section 10), and the voice assistant as built on branch `feature/ai-chat-flow` (section 11, read this first for the current state).
 
 ---
 
@@ -399,7 +399,8 @@ Possible improvements: open the Idea with one concrete moment and align language
 ### API contract
 
 - `GET /api/meta` — accounts and categories
-- `POST /api/ai` with `{text, mode, lang, history}` → `{action: ask | confirm | answer | error, card, speakText}`
+- `POST /api/ai` with `{text, mode, lang, history}` → `{action: ask | confirm | answer | error, card, speakText}` (superseded: final request and response shapes are in sections 10.2 and 10.4)
+- `POST /api/stt` with `{audio}` → `{text, detected_language}` (section 10.1; only when `WISPR_API_KEY` is set)
 - `POST /api/transactions` — save a confirmed card
 - `DELETE /api/transactions/{id}` — undo
 - `GET /api/transactions?from&to`
@@ -438,11 +439,14 @@ Possible improvements: open the Idea with one concrete moment and align language
 ## 7. Open items
 
 - ~~Wireframe and UI screens for the prototype~~ **Done.** We chose Voxpense's own calm, high-contrast look (not the WCA 2034 Design System) because Voxpense is its own product. See section 8.
-- Email Wispr organisers about Flow API access.
+- ~~Repo setup~~ **Done:** https://github.com/Muthu2627/Voxpense with the skeleton on `main` (section 9.1). Still to do: invite both friends, and the first `docker compose up --build` on a machine with Docker.
+- Email Wispr organisers about Flow API access. Optional: the API is approval-only and a Pro plan does not include it; the app works through Flow typing into the text box (section 9.2).
+- Update the prototype to the final category list (section 9.5). The server seed data already uses the 30 final categories.
 - Full build spec still needs the voice-confirm, TalkBack and error-handling rules from the submission prompt, and FastAPI equivalents (SQLAlchemy events for audit log, pytest for tests). Section 8 lists the rules the prototype already follows.
-- Add the account endpoints and transaction edit to the API contract (section 8.7).
 - Test the prototype on a real Android phone: in-app mic, Tamil phone voice, TalkBack.
-- Write a Tamil number-to-words function for spoken amounts (the prototype passes numerals to the phone's Tamil voice for now).
+- ~~Write a Tamil number-to-words function for spoken amounts~~ **Done** in `backend/app/ai/templates.py` (section 11.4).
+- ~~Add the account endpoints and transaction edit to the API contract~~ **Done** by the server team (`docs/API.md`).
+- ~~Gemini function calling with the parser fallback~~ **Done** (section 11). Remaining work is listed in section 11.8.
 
 ---
 
@@ -550,6 +554,655 @@ Sentences the parser handles without a key: "Lunch 200 rupees, paid in cash", "P
 - The parser only covers simple sentences; long and mixed sentences need Gemini.
 
 ---
+
+## 9. Decisions after the prototype (28 Nov 2026)
+
+### 9.1 Repository
+
+- **One repo for web and server.** The brief needs one `docker-compose.yml` that starts everything with one command, so frontend and backend live together.
+- **GitHub:** https://github.com/Muthu2627/Voxpense (public, as the brief requires).
+- **Skeleton pushed to `main`** (commit `31da5a9`, "Add project skeleton: FastAPI + React (Vite) in one Docker image"):
+
+| Path | What it is |
+| --- | --- |
+| `docker-compose.yml` | One service, port `3000:3000`, passes `GEMINI_API_KEY: ${GEMINI_API_KEY:-}` |
+| `Dockerfile` | Stage 1 `node:20-alpine` builds the React app; stage 2 `python:3.12-slim` runs `uvicorn app.main:app` on port 3000 and serves the build from `static/` |
+| `.env.example` | `GEMINI_API_KEY=` (empty). The app starts without `.env` |
+| `backend/app/main.py` | FastAPI: `GET /api/health` returns `{status, ai_engine: "gemini" or "parser", gemini_key_set}`; every other path serves the React app (deep links work, unknown `/api/...` gives 404, path traversal blocked) |
+| `backend/app/config.py` | Reads `GEMINI_API_KEY` from the environment |
+| `backend/requirements.txt` | `fastapi==0.115.5`, `uvicorn[standard]==0.32.1` (add sqlalchemy, google-genai, pytest as needed) |
+| `frontend/` | React 18.3.1 + Vite 5.4.10; starter page calls `/api/health` and shows the engine; Vite dev server on 5173 forwards `/api` to 8000 |
+| `docs/` | `voxpense-prototype.html` (target UI) and this planning file |
+| `.gitignore`, `.gitattributes`, `.dockerignore` | GitHub's Python ignore list plus Node, real `.env` files and databases; LF line endings for Dockerfile, YAML and shell files |
+| `README.md` | Run with Docker, run without Docker, layout, team areas, branch workflow |
+
+- **Tested:** the backend with FastAPI's test client (no key, with key, React files, deep links, 404s, path traversal). **Not yet tested:** `docker compose up --build`, because the laptop used has no Docker or Node.
+- **Repo-only Git settings on Muthu's laptop:** commits use the GitHub private address `93392581+Muthu2627@users.noreply.github.com`, so the work email is not public. The remote is `https://Muthu2627@github.com/Muthu2627/Voxpense.git` with `credential.https://github.com.useHttpPath true`, because a different (work) GitHub account was saved on the laptop and the first push was refused with 403.
+- **How the team works:** `git pull` on `main`, make a branch (`git switch -c your-feature`), push it, open a pull request, someone else reviews and merges.
+- **Still to do:** invite both friends (repo › Settings › Collaborators › Add people › Write), and have someone with Docker run `docker compose up --build` and check http://localhost:3000.
+
+### 9.2 Wispr Flow
+
+- **A Pro subscription covers the Flow app, not the developer API.** Wispr's API is approval-only. Their own quickstart says they are not offering the API or taking new partners; a third-party guide from August 2026 says access is approval-based through `platform.wisprflow.ai`; a GitHub project was still blocked on approval in October 2026.
+- **No API needed.** Flow runs on the phone or laptop and types into whichever text box has focus, including the voice panel's text box. Muthu (Pro user) uses Flow in the demo video. The in-app mic (browser Web Speech API) stays as the zero-install option.
+- Emailing the organisers about API access is optional; do not plan around it.
+- **Update (section 10.1):** the in-app mic can use Wispr's REST API when `WISPR_API_KEY` is set, through a server proxy; without it, the mic uses Web Speech and Flow typing works as before.
+
+### 9.3 AI key, Docker and fallbacks
+
+- **Key in `.env`:** `GEMINI_API_KEY=your-key` in a `.env` file next to `docker-compose.yml` (never committed; `.env` is in `.gitignore`). Docker Compose reads it automatically and passes it to the server.
+- **No `.env`** (a judge's fresh clone): `${GEMINI_API_KEY:-}` makes it empty instead of failing, the app starts, and the AI uses the simple parser and shows "key not set". This meets the brief.
+- **Live link:** put the key in the host's environment settings (for example Render's dashboard), never in GitHub. If a key leaks, delete it in Google AI Studio and make a new one.
+- **The parser cannot cover every language and accent.** Accents are mainly the speech-to-text step's job (Wispr Flow or the browser mic); the server only receives text. Varied wording and mixed Tamil-English sentences need Gemini.
+- **Order:** Gemini Flash-Lite first → Gemma when Gemini is over its limit (HTTP 429) → the parser only when there is no key or both models fail. Free-tier content may be used by Google, so demo with sample data.
+
+### 9.4 Theme and colours
+
+- **Light (white) is the default, and dark mode follows the phone's own setting.** The prototype already does this.
+- **Why light:** readable outdoors and on dim budget phones; near-black on white is the highest contrast for cataracts and low vision; it feels like the paper notebook it replaces.
+- **Why ink blue for buttons:** people read blue as "tap here"; green and red stay reserved for income and spending; blue is safe for red-green colour blindness; banking and payment apps use blue, so it feels trustworthy; the dark ink shade passes contrast with white text. Turmeric yellow is used only for the "listening" state.
+- **Later (not needed for Round 2):** a Settings › Theme option with Auto / Light / Dark, for users who don't know how to change the phone's dark mode, or a family member setting it up for them.
+
+### 9.5 Default categories (final)
+
+22 expense and 8 income categories. Names are unique within a book, so the catch-alls are "Other expenses" and "Other income", not two categories both called "Other". Seed format:
+
+```js
+const categories = [
+  { id: 1, name: "Food & dining", kind: "expense" },
+  { id: 2, name: "Groceries", kind: "expense" },
+  { id: 3, name: "Vegetables & fruits", kind: "expense" },
+  { id: 4, name: "Milk & dairy", kind: "expense" },
+  { id: 5, name: "House rent", kind: "expense" },
+  { id: 6, name: "Bills & utilities", kind: "expense" },
+  { id: 7, name: "Travel", kind: "expense" },
+  { id: 8, name: "Fuel", kind: "expense" },
+  { id: 9, name: "Medical", kind: "expense" },
+  { id: 10, name: "Education", kind: "expense" },
+  { id: 11, name: "Shopping", kind: "expense" },
+  { id: 12, name: "Clothes", kind: "expense" },
+  { id: 13, name: "Household items", kind: "expense" },
+  { id: 14, name: "Personal care", kind: "expense" },
+  { id: 15, name: "Gift & donation", kind: "expense" },
+  { id: 16, name: "EMI & loan payments", kind: "expense" },
+  { id: 17, name: "Insurance", kind: "expense" },
+  { id: 18, name: "Taxes", kind: "expense" },
+  { id: 19, name: "Entertainment", kind: "expense" },
+  { id: 20, name: "Repairs & maintenance", kind: "expense" },
+  { id: 21, name: "Bank charges", kind: "expense" },
+  { id: 22, name: "Other expenses", kind: "expense" },
+  { id: 23, name: "Salary", kind: "income" },
+  { id: 24, name: "Pension", kind: "income" },
+  { id: 25, name: "Interest", kind: "income" },
+  { id: 26, name: "Government benefit", kind: "income" },
+  { id: 27, name: "Gift received", kind: "income" },
+  { id: 28, name: "Refund & cashback", kind: "income" },
+  { id: 29, name: "Sold items", kind: "income" },
+  { id: 30, name: "Other income", kind: "income" },
+];
+```
+
+Suggested Tamil names and words people say (system-created items need native-language and English names; Hindi to follow):
+
+| id | English | Tamil | Words people say |
+| --- | --- | --- | --- |
+| 1 | Food & dining | உணவு | lunch, tea, hotel, snacks, சாப்பாடு, டீ |
+| 2 | Groceries | மளிகை | rice, oil, dal, provisions, அரிசி |
+| 3 | Vegetables & fruits | காய்கறி & பழங்கள் | tomato, onion, banana |
+| 4 | Milk & dairy | பால் | milk, curd, ghee, தயிர் |
+| 5 | House rent | வீட்டு வாடகை | rent, வாடகை |
+| 6 | Bills & utilities | பில் & கட்டணங்கள் | EB bill, current bill, water, gas cylinder, recharge, Wi-Fi |
+| 7 | Travel | பயணம் | bus, auto, train, ticket |
+| 8 | Fuel | பெட்ரோல் | petrol, diesel |
+| 9 | Medical | மருத்துவம் | tablets, doctor, hospital, மருந்து |
+| 10 | Education | கல்வி | school fees, tuition, books |
+| 11 | Shopping | ஷாப்பிங் | general purchases |
+| 12 | Clothes | உடைகள் | saree, shirt, uniform, துணி |
+| 13 | Household items | வீட்டுப் பொருட்கள் | soap, bucket, utensils |
+| 14 | Personal care | அழகு & பராமரிப்பு | salon, haircut |
+| 15 | Gift & donation | அன்பளிப்பு & நன்கொடை | wedding moi (மொய்), gift, temple donation |
+| 16 | EMI & loan payments | EMI & கடன் தவணை | EMI, loan due |
+| 17 | Insurance | காப்பீடு | LIC, health insurance |
+| 18 | Taxes | வரிகள் | property tax, income tax |
+| 19 | Entertainment | பொழுதுபோக்கு | movie, outing, OTT |
+| 20 | Repairs & maintenance | பழுது & பராமரிப்பு | plumber, electrician, bike service |
+| 21 | Bank charges | வங்கிக் கட்டணம் | bank fee, transfer charge (transfer fees are saved here) |
+| 22 | Other expenses | மற்ற செலவுகள் | anything else |
+| 23 | Salary | சம்பளம் | salary |
+| 24 | Pension | ஓய்வூதியம் | pension, பென்ஷன் |
+| 25 | Interest | வட்டி | FD interest, savings interest |
+| 26 | Government benefit | அரசு உதவித்தொகை | Magalir Urimai Thogai, old-age pension, PM-Kisan |
+| 27 | Gift received | பெற்ற அன்பளிப்பு | gift money, moi received |
+| 28 | Refund & cashback | பணத்திருப்பம் & கேஷ்பேக் | refund, cashback |
+| 29 | Sold items | பொருள் விற்பனை | sold old phone, scrap, gold |
+| 30 | Other income | மற்ற வருமானம் | anything else |
+
+- **Left out on purpose:** separate Electricity, Water, Cooking gas and Mobile & internet (all inside Bills & utilities); House help; Temple & festivals; income Rent received, Business income, Money from family and Agriculture.
+- **Not categories:** transfers between your own accounts and loan principal. Only loan interest counts as income or expense.
+- **The prototype still uses its older list** (9 expense, 3 income). Update its `CATS` array and parser keywords to this list.
+
+### 9.6 Next steps
+
+1. Invite both friends to the repo with Write access.
+2. Run `docker compose up --build` on a machine with Docker; confirm the page on port 3000 shows "Simple parser (Gemini key not set)".
+3. Agree the API contract (section 6 plus additions in 8.7), then build in parallel: backend tables and APIs with the categories above as seed data; React screens from `docs/voxpense-prototype.html`; Gemini function calling with the parser fallback.
+4. Update the prototype to the final category list.
+5. Live hosting on Render with the key in its environment settings; record the demo with Wispr Flow.
+
+---
+
+## 10. AI voice loop: the five stages (planned 28 Nov 2026)
+
+> The plan. What was actually built, and where it differs, is in section 11.
+
+| # | Stage | Runs on | Needed for | Main tech |
+| --- | --- | --- | --- | --- |
+| 1 | Speech to text | Browser, plus a server proxy for Wispr | Voice users only | Wispr Flow API if `WISPR_API_KEY` is set; otherwise the browser's Web Speech API; the Flow app typing into the text box always works |
+| 2 | Text to server to AI | Browser → FastAPI → Gemini | Everyone | `POST /api/ai`; Gemini Flash-Lite → Gemma → parser |
+| 3 | Process the action, build the reply | FastAPI | Everyone | Pydantic checks, SQL, reply templates |
+| 4 | Response to client | FastAPI → Browser | Everyone | One JSON envelope with `reply.text` (to show) and `reply.speak` (to say) |
+| 5 | Text to speech | Browser | Voice users, or "Read replies aloud" on | `speechSynthesis` with ta-IN / en-IN voices |
+
+Typing users skip stages 1 and 5. Stages 2 to 4 are the same code for typed text, Web Speech text, Flow-typed text and Wispr API text.
+
+```mermaid
+sequenceDiagram
+  actor U as User
+  participant B as Browser (React)
+  participant S as FastAPI
+  participant W as Wispr API
+  participant G as Gemini / Gemma
+  U->>B: taps Speak and talks
+  B->>S: POST /api/stt {audio}
+  S->>W: POST /dash/api (server key)
+  W-->>S: {text, detected_language}
+  S-->>B: {text}
+  B->>S: POST /api/ai {text, state, reply_lang}
+  S->>G: prompt + accounts + categories + tools
+  G-->>S: exactly one tool call
+  S->>S: validate, decide, SQL, fill template
+  S-->>B: {action, reply {text, speak}, card, state}
+  B->>U: chat bubble + spoken reply
+```
+
+### 10.1 Stage 1: Speech to text
+
+**What the Wispr docs say (read 28 Nov 2026).** The link `rest_api_transaction` returns 404; the content is now at `rest_api_transcribe`, `client_api_transcribe` and `rest_api_quickstart` on api-docs.wisprflow.ai.
+
+| Item | Detail |
+| --- | --- |
+| Endpoint (server key) | `POST https://platform-api.wisprflow.ai/api/v1/dash/api`, header `Authorization: Bearer fl-...`. The docs say to keep this key on the backend. |
+| Endpoint (browser) | `POST .../dash/client_api` with a short-lived JWT from `POST .../dash/generate_access_token` (body `client_id`, `duration_secs`; returns `access_token`, `expires_in`) |
+| Warm-up | `GET .../dash/warmup_dash` → `{"status": "warmed"}`. Call when the mic opens; it lasts about 60 s |
+| Body | `audio`: **base64 of a 16 kHz, mono, 16-bit PCM WAV**, max 25 MB or 6 minutes. `language`: array of ISO 639-1 codes; one code forces that language, empty means autodetect. `context`: `app {name, type}`, `dictionary_context` (words to spell right), `textbox_contents`, `conversation`. The v2 spec lists `audio`, `language` and `context` as required, so always send all three. |
+| Response | `{"id", "text", "detected_language", "total_time" (ms), "generated_tokens"}` |
+| Errors | 400 no audio, 401 bad or expired key/token, 413 over 25 MB, 500 inference error (retry is fine) |
+| Languages | "100+ languages"; **Tamil is not named anywhere in the docs** — must be tested |
+| Price, limits | Billed by tokens per contract; no rate limits or free credits published |
+| Access | Still approval-only: "Flow API is only available by exclusive access" (quickstart). Contact in the docs: enterprise@wisprflow.ai |
+
+**Decision: three ways in, chosen automatically, so the app never depends on getting API access.**
+
+1. `WISPR_API_KEY` set on the server → the in-app mic records audio and Wispr's API turns it into text.
+2. No key → the in-app mic uses the browser's Web Speech API (as the prototype does). Chrome and Edge only; needs HTTPS or localhost.
+3. Always → the text box takes text from the Wispr Flow app (Muthu's Pro plan) or the keyboard.
+
+`GET /api/health` adds `stt_engine: "wispr_api" | "browser"`; the panel picks the mic path from it at startup. If `/api/stt` fails, the panel says "Sorry, I didn't catch that" and uses Web Speech for the next try.
+
+**Why the server proxies Wispr instead of the browser calling it directly:** the key never reaches the browser, there is one less token flow to build, and the extra hop costs about 100 ms. Later, switch to `generate_access_token` + `client_api` to save that hop.
+
+**Recording steps in the browser (Wispr path)**
+
+1. Tap Speak → `getUserMedia({audio: {channelCount: 1, echoCancellation: true, noiseSuppression: true}})`; fire-and-forget `GET /api/stt/warmup`.
+2. `MediaRecorder` starts; state line shows "Listening" in turmeric yellow; an `AnalyserNode` drives a level meter.
+3. Stop when: the user taps again, **1.5 s of silence after speech** (`AnalyserNode` level below a threshold), or 30 s. No speech in 10 s → "I didn't hear anything. Please try again."
+4. Convert the recording (Chrome gives webm/opus) to a 16 kHz mono 16-bit WAV, then base64 (code below). 10 s of speech ≈ 320 KB WAV ≈ 430 KB base64.
+5. `POST /api/stt {audio}` → `{text, detected_language, provider, stt_ms}`.
+6. The text goes into the text box so the user sees it, then follows the existing rule: sent after 2 s unless the user starts editing (section 8.5 rule 2). Same path as Flow typing.
+
+```js
+// frontend/src/voice/recordWav.js
+export async function startRecording() {
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+  });
+  const rec = new MediaRecorder(stream);
+  const chunks = [];
+  rec.ondataavailable = (e) => chunks.push(e.data);
+  rec.start();
+  return {
+    stream, // feed to an AnalyserNode for the level meter and silence stop
+    stop: () => new Promise((resolve) => {
+      rec.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        resolve(await toWav16kBase64(new Blob(chunks, { type: rec.mimeType })));
+      };
+      rec.stop();
+    }),
+  };
+}
+
+async function toWav16kBase64(blob) {
+  const ctx = new AudioContext();
+  const decoded = await ctx.decodeAudioData(await blob.arrayBuffer());
+  ctx.close();
+  // 1 channel at 16 kHz: the offline context resamples and mixes down to mono
+  const off = new OfflineAudioContext(1, Math.ceil(decoded.duration * 16000), 16000);
+  const src = off.createBufferSource();
+  src.buffer = decoded; src.connect(off.destination); src.start();
+  const pcm = (await off.startRendering()).getChannelData(0);
+
+  const buf = new ArrayBuffer(44 + pcm.length * 2);
+  const v = new DataView(buf);
+  const str = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  str(0, "RIFF"); v.setUint32(4, 36 + pcm.length * 2, true); str(8, "WAVE");
+  str(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true);   // PCM
+  v.setUint16(22, 1, true); v.setUint32(24, 16000, true);                 // mono, 16 kHz
+  v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  str(36, "data"); v.setUint32(40, pcm.length * 2, true);
+  pcm.forEach((s, i) => v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, s)) * 0x7fff, true));
+
+  let bin = ""; const bytes = new Uint8Array(buf);
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+```
+
+```python
+# backend/app/stt.py  (sketch; WISPR_API_KEY read in config.py like GEMINI_API_KEY)
+import httpx
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+from .config import WISPR_API_KEY
+
+router = APIRouter()
+WISPR = "https://platform-api.wisprflow.ai/api/v1/dash"
+client = httpx.AsyncClient(timeout=15)          # one shared client keeps the connection warm
+auth = lambda: {"Authorization": f"Bearer {WISPR_API_KEY}"}
+
+class SttIn(BaseModel):
+    audio: str = Field(max_length=2_000_000)    # about 45 s of 16 kHz mono, base64
+
+@router.get("/api/stt/warmup")
+async def warmup():
+    if WISPR_API_KEY:
+        try: await client.get(f"{WISPR}/warmup_dash", headers=auth())
+        except httpx.HTTPError: pass
+    return {"ok": True}
+
+@router.post("/api/stt")
+async def stt(body: SttIn):
+    if not WISPR_API_KEY:
+        raise HTTPException(503, "wispr_key_not_set")      # panel falls back to Web Speech
+    r = await client.post(f"{WISPR}/api", headers=auth(), json={
+        "audio": body.audio,
+        "language": [],                                   # autodetect: users mix Tamil and English
+        "context": {"app": {"name": "Voxpense", "type": "other"},
+                    "dictionary_context": dictionary_words()},  # account + category names, ரூபாய், EB bill...
+    })
+    if r.status_code != 200:
+        raise HTTPException(502, f"wispr_{r.status_code}")
+    d = r.json()
+    return {"text": d["text"].strip(), "detected_language": d.get("detected_language"),
+            "provider": "wispr_api", "stt_ms": d.get("total_time")}
+```
+
+- `dictionary_context`: the book's account names ("Canara Bank", "HDFC card"), category names in both languages and words like "EB bill", "ரூபாய்", "UPI", so Wispr spells them the way the parser and Gemini expect.
+- **Language to test first:** send `[]` (autodetect) because people mix Tamil and English. If Tamil comes back wrong, try `["ta"]` when the app language is Tamil. Check whether Tamil comes back in Tamil script or in Latin letters ("saapadu"); stage 2 must accept both.
+- **Web Speech fallback:** `SpeechRecognition` with `lang` "ta-IN" or "en-IN", `interimResults: true` (text appears live in the box), `continuous: false`. Firefox has none → hide the mic, keep the text box.
+
+### 10.2 Stage 2: Text to server to AI
+
+**Request:** `POST /api/ai` (replaces the shape in section 6's API contract)
+
+```json
+{
+  "text": "lunch 200 cash",
+  "choice": null,
+  "input": { "mode": "speech", "stt": "wispr_api", "detected_language": "en" },
+  "reply_lang": "ta",
+  "state": null
+}
+```
+
+- `choice`: set instead of `text` when the user taps a button: `{"type": "pick", "field": "account_id", "value": 2}`, `{"type": "confirm"}`, `{"type": "cancel"}`, `{"type": "undo"}`. Button taps never go to the AI.
+- `state`: copied unchanged from the previous response; `null` starts a new conversation. It holds the draft entry, what is being asked, retry and follow-up counts, the last saved id, and the last two user sentences. The server keeps nothing between calls, so it survives Render restarts and works across tabs; it re-checks every id anyway.
+- `stt` is one of `wispr_api`, `web_speech`, `flow_app`, `keyboard` (logged, for the usage report).
+
+**Server order inside `/api/ai`**
+
+1. Clean the text: trim, Unicode NFC, collapse spaces, cut at 300 characters. Empty → `retry` "I didn't hear anything."
+2. **Quick rules, no AI** (saves quota and about a second): while waiting for a confirm, "yes / ok / save / சரி / ஆமா / sari" → confirm and "no / cancel / வேண்டாம்" → cancel; "undo / அழி" and "close / மூடு" anywhere; while asking for a field, an exact option name ("cash", "கையில") fills it.
+3. Otherwise ask the understanding engine: **Gemini Flash-Lite → Gemma (on HTTP 429, 5xx or a 6 s timeout) → parser** (no key, or both failed). All three return the same Pydantic `ToolCall`, so stage 3 does not care which one answered.
+
+**System instruction sent to Gemini** (the lists are filled from the database per request):
+
+```text
+You turn one sentence from an Indian household money app into exactly one tool call.
+Users speak Tamil, English or both, in Tamil script or Latin letters, and say numbers
+as words ("two fifty" = 250, "ஒன்றரை லட்சம்" = 150000).
+Today is 2026-11-28 (Asia/Kolkata). Turn "yesterday" or "last Friday" into YYYY-MM-DD.
+Use only ids from the lists below. If unsure, leave the field null; never guess an id.
+Never calculate totals and never write reply text.
+If a draft exists and the user changes it ("make it 250", "bank-la"), call
+create_transaction with only the changed fields.
+Accounts: [{"id":1,"name":"Cash","type":"CASH"},{"id":2,"name":"Canara Bank","type":"BANK"}, ...]
+Categories: [{"id":1,"name":"Food & dining","ta":"உணவு","kind":"expense","words":"lunch, tea, hotel, சாப்பாடு"}, ...]
+Draft: {"type":"expense","amount":200,"account_id":null,"category_id":1,"date":"2026-11-28"}
+```
+
+The user's sentence goes as the user message.
+
+| Tool | Arguments | When |
+| --- | --- | --- |
+| `create_transaction` | `type` (expense, income), `amount`, `account_id`, `category_id`, `date`, `note` — all nullable | A new entry, or a change to the draft |
+| `fetch_report` | `metric` (spent, income, balance, left), `period` (today, yesterday, this_week, last_week, this_month, last_month, custom), `from`, `to`, `account_id`, `category_id` | A question |
+| `control` | `intent` (confirm, cancel, undo, close) | Yes / no / undo said in words the quick rules missed ("seri, podu") |
+| `not_understood` | `reason` | Noise, off-topic, too vague |
+
+Settings: temperature 0, function calling mode ANY (exactly one call), about 200 output tokens, 6 s timeout. **`ask_followup` is dropped:** the server decides what is missing from the null fields, which is predictable, costs no extra call and works the same with the parser. Transfers and loans stay out of the tools for Round 2 (section 6 scope).
+
+- **Gemma:** check on day one whether its API accepts tool definitions. If not, send the same prompt asking for `{"tool": "...", "args": {...}}` as plain JSON and parse it into the same `ToolCall`.
+- **Parser:** port the prototype's `understand()` to Python with the 30 final categories and their Tamil words (section 9.5); it returns the same `ToolCall`.
+
+### 10.3 Stage 3: Process the action and build the reply
+
+**Checks after the engine answers** (bad values become null, which leads to a question, never an error):
+- `account_id` and `category_id` must exist in the book; the category's kind must match the type; if `type` is null, take it from the category.
+- `amount` above 0 and up to ₹1 crore, rounded to paise.
+- `date` not in the future and not more than a year back; null means today.
+
+| Engine result | Server does | `action` sent |
+| --- | --- | --- |
+| `create_transaction` | Merge into `state.draft`. Required: amount, account, category (date defaults to today). Ask the first missing one, in that order | `ask` |
+| … all required present | Unusual check: more than 10 × the category's median → `warning: true` and "That's twenty thousand rupees. Is that right?" | `confirm` |
+| `control: confirm` with a full draft | Insert the entry (source `AI_SPEECH` or `AI_TEXT`), update the balance, audit row, `undo_until` = now + 10 s | `saved` |
+| `control: cancel` | Clear the draft | `cancelled` |
+| `control: undo` within 10 s of a save | Delete that entry | `undone` |
+| `control: close` | — | `closed` |
+| `fetch_report` | SQL sum or group-by for the period | `answer` |
+| `not_understood`, first time | `retries + 1` | `retry` |
+| `not_understood` twice, or every engine failed | Offer the form | `error` |
+
+**Replies come only from templates** (section 3 rule), in `reply_lang`, never from the AI. Each template gives two strings: `text` with ₹ and Indian grouping (₹1,50,000) for the screen, and `speak` with amounts in words ("one lakh fifty thousand rupees", "இருநூறு ரூபாய்") for the voice. The Tamil number-to-words function is ours to write (open item in section 7); until then `speak` uses numerals for Tamil.
+
+| Key | English | Tamil |
+| --- | --- | --- |
+| `ask_account` | Which account? {options}? | எந்த கணக்கிலிருந்து? {options}? |
+| `confirm_expense` | Expense, {amount}, {category}, from {account}, {day}. Shall I save? | செலவு, {amount}, {category}, {account} இலிருந்து, {day}. சேமிக்கவா? |
+| `saved` | Saved. Say undo within 10 seconds to remove it. | சேமித்தேன். நீக்க 10 வினாடிக்குள் "அழி" என்று சொல்லுங்கள். |
+| `answer_spent` | You spent {amount} {period}. | {period} {amount} செலவு. |
+
+Every call writes one `ai_requests` row: mode, STT source, detected language, engine (`gemini`, `gemma`, `parser`, `rules`), action, outcome, follow-up count and time per stage.
+
+### 10.4 Stage 4: Response to client
+
+Every reply has the same envelope; fields that do not apply are `null`.
+
+```json
+{
+  "request_id": "7c1e9a",
+  "action": "ask | confirm | saved | answer | cancelled | undone | retry | error | closed",
+  "reply": { "lang": "ta", "text": "shown in the chat", "speak": "said aloud" },
+  "card": null,
+  "ask": null,
+  "answer": null,
+  "saved": null,
+  "state": { "draft": null, "awaiting": null, "retries": 0, "followups": 0, "last_saved": null, "turns": [] },
+  "meta": { "engine": "gemini", "ms": 1180, "offer_form": false }
+}
+```
+
+**Ask** (Tamil app, "lunch 200" with no account):
+
+```json
+{
+  "action": "ask",
+  "reply": { "lang": "ta",
+             "text": "எந்த கணக்கிலிருந்து? Cash, Canara Bank அல்லது HDFC card?",
+             "speak": "எந்த கணக்கிலிருந்து? Cash, Canara Bank அல்லது HDFC card?" },
+  "ask": { "field": "account_id",
+           "options": [ {"id": 1, "label": "Cash"}, {"id": 2, "label": "Canara Bank"}, {"id": 3, "label": "HDFC card"} ] },
+  "card": { "type": "expense", "amount": 200, "account": null,
+            "category": {"id": 1, "label": "உணவு"}, "date": "2026-11-28", "note": "lunch" },
+  "state": { "draft": {"type": "expense", "amount": 200, "account_id": null, "category_id": 1, "date": "2026-11-28", "note": "lunch"},
+             "awaiting": "account_id", "retries": 0, "followups": 1, "last_saved": null, "turns": ["lunch 200"] },
+  "meta": { "engine": "gemini", "ms": 1240, "offer_form": false }
+}
+```
+
+**Confirm** (English app):
+
+```json
+{
+  "action": "confirm",
+  "reply": { "lang": "en",
+             "text": "Expense ₹200, Food & dining, from Cash, today. Shall I save?",
+             "speak": "Expense, two hundred rupees, Food and dining, from Cash, today. Shall I save?" },
+  "card": { "type": "expense", "amount": 200, "amount_words": "two hundred rupees",
+            "account": {"id": 1, "label": "Cash"}, "category": {"id": 1, "label": "Food & dining"},
+            "date": "2026-11-28", "note": "lunch", "warning": false },
+  "state": { "draft": { "...": "..." }, "awaiting": "confirm", "followups": 1 }
+}
+```
+
+**Saved:**
+
+```json
+{
+  "action": "saved",
+  "reply": { "lang": "en", "text": "Saved. Say undo within 10 seconds to remove it.", "speak": "Saved. Say undo within 10 seconds to remove it." },
+  "saved": { "transaction_id": 57, "undo_until": "2026-11-28T13:05:10+05:30" },
+  "state": { "draft": null, "awaiting": null, "last_saved": {"id": 57, "until": "2026-11-28T13:05:10+05:30"} }
+}
+```
+
+**Answer** (Tamil, "இந்த மாதம் எவ்வளவு செலவு?"):
+
+```json
+{
+  "action": "answer",
+  "reply": { "lang": "ta", "text": "இந்த மாதம் ₹18,400 செலவு.", "speak": "இந்த மாதம் பதினெட்டாயிரத்து நானூறு ரூபாய் செலவு." },
+  "answer": { "metric": "spent",
+              "period": {"from": "2026-11-01", "to": "2026-11-28", "label": "இந்த மாதம்"},
+              "total": 18400,
+              "breakdown": [ {"label": "உணவு", "amount": 5200}, {"label": "மளிகை", "amount": 4100} ] }
+}
+```
+
+### 10.5 Stage 5: The client shows the chat and speaks
+
+**In the chat**
+- User bubble: the text as sent, with a small mic or keyboard icon.
+- Assistant bubble: `reply.text`, plus by `action`: `ask` → option buttons (60 px tall); `confirm` → the big card with Confirm / Cancel (an older card is marked "Changed"); `answer` → the total in large type and small bars from `breakdown`; `saved` → Undo button counting down to `undo_until`; `error` → "Open form" button.
+- Keep `state` from the reply and send it with the next request.
+
+**Speaking**
+
+```js
+// frontend/src/voice/speak.js
+let voices = [];
+const loadVoices = () => (voices = speechSynthesis.getVoices());
+loadVoices();
+speechSynthesis.onvoiceschanged = loadVoices;     // voices load late on Android
+
+export function speak(reply, { rate = 0.95 } = {}) {
+  return new Promise((resolve) => {
+    speechSynthesis.cancel();                       // stop any older reply first
+    const tag = reply.lang === "ta" ? "ta-IN" : "en-IN";
+    const voice = voices.find((v) => v.lang.replace("_", "-") === tag)
+               || voices.find((v) => v.lang.startsWith(reply.lang));
+    const u = new SpeechSynthesisUtterance(reply.speak);
+    u.lang = tag; u.rate = rate;
+    if (voice) u.voice = voice;                     // none → Settings shows Tamil voice install help
+    u.onend = u.onerror = resolve;
+    speechSynthesis.speak(u);
+  });
+}
+```
+
+Rules:
+- Speak when the input was spoken, or when Settings › "Read replies aloud" is on (default on for this audience).
+- **Never listen while speaking**, or the mic records our own voice. After `speak()` resolves on an `ask` or `confirm`, reopen the mic in Speak mode.
+- Chrome only allows speech after a tap; the Speak button tap counts.
+- Reply language follows the app language, not the spoken language (section 8.5 rule 11).
+- Split long answers into sentences, since some Chrome versions stop long utterances.
+- TalkBack: a live region on the chat would make TalkBack read the reply while our voice also reads it. When "Read replies aloud" is on, keep assistant bubbles out of the live region and move focus to the card or buttons. Test on a real phone.
+
+### 10.6 Time from "stop speaking" to "hearing the reply" (estimates, to measure)
+
+| Step | Target |
+| --- | --- |
+| Silence auto-stop | 1.5 s |
+| WAV encoding | under 0.1 s |
+| Wispr STT (docs example: 432 ms) | 0.5–1.5 s |
+| Edit window before auto-send | 2 s (could drop to 1 s on the Wispr path) |
+| Gemini call | 1–2 s |
+| Checks, SQL, template | under 0.05 s |
+| Speech starts | almost at once |
+| **Total** | **about 5–7 s**; "yes" / "no" via quick rules about 2 s |
+
+### 10.7 Settings and files
+
+- `.env.example`: `GEMINI_API_KEY=`, `GEMINI_MODEL=` (Flash-Lite id from AI Studio), `GEMMA_MODEL=`, `WISPR_API_KEY=` (optional; approval-only). `docker-compose.yml` passes each as `${NAME:-}` so the app still starts with none of them.
+- Backend: `app/stt.py`; `app/ai/tools.py` (Pydantic `ToolCall` and tool schemas), `app/ai/engine.py` (Gemini → Gemma → parser), `app/ai/parser.py`, `app/ai/flow.py` (the stage 3 decision table), `app/ai/templates.py`, `app/ai/numwords.py`.
+- Frontend: `src/voice/recordWav.js`, `src/voice/webSpeech.js`, `src/voice/speak.js`, `src/components/VoicePanel.jsx`.
+
+### 10.8 Who builds what
+
+| Person | Owns |
+| --- | --- |
+| Muthu | `tools.py`, the Gemini prompt, `engine.py` with fallbacks, `flow.py`, templates, number-to-words, Python parser, 30 test sentences through the whole loop |
+| Server friend | `/api/ai` and `/api/stt` routes, `state` handling, report SQL, saving and undo, `ai_requests` log, env settings, `/api/health` `stt_engine` |
+| Frontend friend | `recordWav.js` with silence stop, Web Speech fallback, chat rendering per `action`, `speak.js`, auto re-listen, TalkBack focus |
+
+### 10.9 To check
+
+- Wispr API access: approval-only, so the code stays behind `WISPR_API_KEY`; Flow typing and Web Speech carry the demo either way.
+- With a key: Tamil and mixed sentences through Wispr — accuracy, Tamil script or Latin letters, `[]` versus `["ta"]`.
+- Whether Gemma accepts tool definitions.
+- On a real Android phone: mic permission, the 1.5 s silence stop with background noise, Tamil voice, TalkBack double reading.
+
+---
+
+## 11. Voice assistant as built (29 Nov 2026)
+
+**Where it is:** branch `feature/ai-chat-flow`, pull request Muthu2627/Voxpense#3 (open, not merged yet).
+
+| Commit | By | What |
+| --- | --- | --- |
+| `78664c5` | Muthu (with Claude Code) | The voice assistant: Gemini understanding, voice panel, usage log (41 files) |
+| `0fb2683` | Shobana | Logo; Speak renamed **"Talk to Vox"** ("Vox" on the phone tab bar) with a voice-wave icon; History renamed **Transactions** ("Add transaction"); pydantic raised to 2.12.5 because google-genai 3.6.1 needs it |
+
+97 backend tests pass (`pytest`). The frontend builds. A new session should read this section first: it describes the code as it is, while section 10 was the plan.
+
+### 11.1 What changed from the plan in section 10
+
+| Section 10 planned | Built instead | Why |
+| --- | --- | --- |
+| `POST /api/stt` proxy to Wispr's API (`WISPR_API_KEY`) | Not built. In-app mic = the browser's Web Speech API (ta-IN / en-IN). Wispr Flow still types into the text box | Wispr's API is approval-only; Web Speech needs no key |
+| Sarvam as speech provider | Not used | Kept for later (deck: backup speech provider) |
+| Server keeps an opaque `state` | The **client** keeps the conversation (`request_id`, `pending` card or `pending_items`, last turns) and the server is stateless | The team's API contract (`docs/API.md`) already worked this way, with tests |
+| Reply as `{text, speak}` | One `speak_text`, with amounts in words in both languages; the screen shows ₹ figures from the card or answer | Same effect, fewer fields |
+| `ask_followup` tool | Not used: the server works out what is missing from the empty fields | Predictable, and the parser behaves the same |
+| `/speak` as a screen | A panel over any screen: drawer on the right (900 px and wider), chat popup from the bottom on phones. `/speak` redirects to Home with the panel open | Requested after the first test |
+
+### 11.2 How one sentence travels
+
+```
+mic (Web Speech) or typing / Wispr Flow
+  → VoicePanel: quick words first (yes / no / undo / close), else POST /api/ai
+      {text, mode, lang, request_id?, pending? | pending_items? + item_index?, op?, target_id?, original?, history, pick?}
+  → server: understander chain  Gemini 3.5 Flash-Lite → Gemma 4 → rule-based parser
+      (a model that errors, times out or is rate limited is skipped; "not understood" ends the chain)
+  → one tool call → checked against the database → ask | confirm | answer | control | error
+  → reply sentence from fixed templates (English / Tamil), never written by the AI
+  → panel shows a bubble or card, reads speak_text aloud, listens again
+  → "yes": POST / PUT / DELETE /api/transactions with ai_request_id (closes the usage-log row)
+```
+
+**Gemini tools** (`backend/app/ai/gemini.py`): `create_transaction`, `create_transactions` (several in one sentence), `fetch_report`, `change_transaction` (edit or delete a saved entry), `app_action` (open a page, switch language), `control` (yes / no / undo / close / list), `not_understood`. Temperature 0, tool mode ANY, timeout 10 s (the API refuses less).
+
+### 11.3 What the assistant understands
+
+| People say | Result |
+| --- | --- |
+| "Lunch 200 cash", "நேத்து lunch-ku 200 kuduthen in cash" | Confirm card: ₹200, Food & dining, Cash, yesterday |
+| "tea 20 cash, bus 30 and petrol 500 on hdfc card" | One card with 3 entries, "Save all 3"; missing details are asked entry by entry |
+| "make it 250", "from bank" on a card | The card is updated; the old one is marked "Changed" |
+| "சரி", "ஆமா சேவ் பண்ணு", "அப்படியே சேமிச்சுடு", "ok" / "வேண்டாம்", "no" | Save / cancel. A card waiting for yes is never dropped; unclear replies get "Shall I save it? Say yes or no" again |
+| "அழி", "அழிச்சிடு", "undo", "remove" within 30 s of saving | Undo (also undoes an edit or a delete) |
+| "delete the last entry", "கடைசி பதிவை நீக்கு", "change yesterday's lunch to 250", "நேத்து பெட்ரோல் 600 ஆக மாத்து" | Change or delete card (old value struck through), then yes |
+| "How much did I spend this month?", "this week", "last month" | Total spent with the top categories as bars |
+| "overall balance", "ஓவரால் பேலன்ஸ்", "what's my balance?" (no account) | All accounts added up, with a bar per account |
+| "cash balance" | One account's balance (cards and loans as money owed) |
+| "highest spending category", "எதுக்கு அதிகமா செலவு" | Category with the most spending |
+| "lesser / lowest expense", "குறைவா" | Category with the least spending |
+| "biggest expense", "smallest single entry" | One entry, with its date and note |
+| "how much did I save", "மீதம் எவ்வளவு" | Income minus spending |
+| "how many entries this week" | Count |
+| "list", "பட்டியல்", "என்னென்ன இருக்கு" while asked a question | Reads the choices out (they are always shown as buttons) |
+| "open the form", "படிவத்தைத் திற" | Add transaction, pre-filled with what was said so far |
+| "show my transactions", "go home", "open accounts / settings" | Opens that page (the panel closes) |
+| "switch to English", "தமிழ்ல பேசு" | Switches the app language and answers in it |
+| "close", "மூடு" | Closes the panel |
+
+### 11.4 Rules the server and panel follow
+
+- **No account said:** the default account, and the reply says "Cash (your default account)". The card shows "default account". Say "no, from the card" to change it.
+- **Account that doesn't exist** ("sbi card"): the default account, and the reply says "There is no account called sbi card, so I'll use your default account."
+- **Category of the other kind** ("got 500 for food") or **one that doesn't exist:** "Other income" / "Other expenses", and the reply says why. Income or expense is only set when the words say it (got, received, paid, spent); otherwise the category decides, so "pension 25000" is income.
+- **Category not said:** asked ("Which category?"), choices as buttons, read out only on "list". The first question adds "say 'list' to hear the choices".
+- **Unusual amount:** more than 10 × the category's median → "That's twenty thousand rupees. Is that right?" and a warning on the card.
+- **Amounts in speech** are words in both languages (`templates.py` has Tamil number words: 18,400 → "பதினெட்டு ஆயிரத்து நானூறு"). Older dates are said as "நவம்பர் 15".
+- **Category names:** the 30 system categories have a stable `key` (`food_dining`) and are shown and spoken in the app language (`backend/app/i18n.py` for speech, `categoryNames` in `frontend/src/i18n/ta.js` for the screen, both lists kept in step). Categories a user creates have no key and show as typed. Adding Hindi = a block in each file, no database change. Renaming a system category should clear its key (rule for the future category editor). Older databases get the `key` column and values on startup (`db.py`, `seed.py`).
+- **Listening:** continuous recognition; a sentence ends after **2.5 s of quiet**. In Speak mode the mic reopens after every reply and whenever the browser stops it, until **a minute** passes with nothing said; tapping the mic off keeps it off. Typed text (Wispr Flow) is sent 3 s after typing stops.
+- **Reading aloud:** the phone's voice for the language; for Tamil with no phone voice, a bundled Tamil voice (Meta MMS-TTS run in the browser with Transformers.js, about 38 MB, downloaded once, licence CC-BY-NC); otherwise text only.
+- **Undo:** 30 s, counted after "Saved…" has been read out. Later, "delete the last entry" works at any time.
+- **The page behind** reloads when the panel closes after a save, edit, delete or undo. Back and Escape close the panel.
+
+### 11.5 API changes (also in `docs/API.md` where it matters)
+
+- `POST /api/ai`: request adds `pick` (tapped option), `pending_items` + `item_index` (several entries), `op` + `target_id` + `original` (correcting an edit or delete card). Response adds action `control` with `intent` (`confirm`, `cancel`, `undo`, `close`, `list_options`, `open`, `set_language`) and `target`; `cards`, `item_index`; `op`, `target_id`, `original`, `source` for edit and delete; card fields `account_default`, `account_said`, `category_said`; answer metrics `total_balance`, `left`, `top_category`, `lowest_category`, `largest_expense`, `smallest_expense`, `count`.
+- `GET /api/meta`: each category has `key`.
+- `PUT /api/transactions/{id}` and `DELETE /api/transactions/{id}` accept `ai_request_id` (a voice edit or delete closes its usage-log row).
+- `GET /api/ai-requests?limit` feeds Settings › Voice usage log (summary: accepted, accepted with changes, rejected, undone, answered, not understood, unfinished; the latest 10 in a scrolling list). Actions logged: create, fetch, edit, delete, open, language.
+
+### 11.6 Where the code is
+
+| Area | Files |
+| --- | --- |
+| AI layer | `backend/app/ai/gemini.py` (tools, prompt), `engine.py` (chain), `parser.py` (no-key fallback, fuzzy Tamil matching), `templates.py` (reply sentences, number words) |
+| Voice route | `backend/app/routers/ai.py` (merge, defaults and fallbacks, ask / confirm / answer / edit / delete) |
+| Category names | `backend/app/i18n.py`, `frontend/src/i18n/ta.js` (`categoryNames`), `frontend/src/utils/categories.js` |
+| Voice panel | `frontend/src/components/VoicePanel.jsx` + `.css`, `frontend/src/voice/listen.js`, `speak.js`, `VoiceContext.jsx`; opened from `AppShell.jsx` and Home |
+| Usage log | `frontend/src/components/UsageLog.jsx` + `.css`, shown in `pages/Settings.jsx` |
+| Tests | `backend/tests/test_gemini.py`, `test_voice_more.py`, `test_voice_edit.py`, `test_category_keys.py` (models are faked; no network) |
+
+### 11.7 Running it (Windows laptop, no Docker)
+
+Settings (`.env` next to `docker-compose.yml`, never committed): `GEMINI_API_KEY`; optional `GEMINI_MODEL` (default `gemini-3.5-flash-lite`) and `GEMMA_MODEL` (default `gemma-4-26b-a4b-it`). Without a key the parser answers and the panel shows "Simple parser · Gemini key not set".
+
+Two terminals, Node 20 and Python 3.12 installed:
+
+```powershell
+cd C:\Users\muthu-17234\Downloads\MySpace\ZfRepo\Voxpense\Voxpense-repo\backend; .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000 --env-file ..\.env
+```
+
+```powershell
+cd C:\Users\muthu-17234\Downloads\MySpace\ZfRepo\Voxpense\Voxpense-repo\frontend; npm run dev
+```
+
+Open http://localhost:5173. First time only: `python -m venv .venv` and `pip install -r requirements.txt` in `backend`, `npm install` in `frontend`. The uvicorn auto-reload on Windows sometimes keeps old code; restart it if a change doesn't show.
+
+### 11.8 Not yet done or checked
+
+- **Microphone:** not tested in desktop Chrome or on an Android phone (the in-app browser used for testing blocks the mic): the 2.5 s pause, the one-minute keep-alive, Tamil recognition with mixed English.
+- **Bundled Tamil voice:** slow, and the page pauses while it prepares a reply; it also skips English words (account names) inside Tamil replies.
+- **Gemini** occasionally misses that an account name doesn't exist; the card still uses the default account.
+- **Docker:** `docker compose up --build` not yet run on a machine with Docker; the image now also carries the 21 MB speech engine file for the bundled voice.
+- **Gemini key:** the development key was pasted in a chat; make a new one in AI Studio before the public demo, and keep using sample data (free-tier content may be used by Google).
+- **Next:** review and merge PR #3; Docker test from a fresh clone with no `.env`; live hosting (Render) with the key in its settings; demo video with Wispr Flow; deck slides on the voice flow and on dependencies (Gemini / Gemma / parser, Web Speech, Wispr Flow, Sarvam as backup).
 
 ## Appendix A: Prototype HTML source (`voxpense-prototype.html`)
 
