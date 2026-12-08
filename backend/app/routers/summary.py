@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
+from ..deps import BookCtx, book_ctx
 from ..errors import ApiError
 from ..ledger import (
     PERIODS,
@@ -28,7 +29,7 @@ from ..models import Account, Transaction
 from ..schemas import BalanceRow, DateRange, SpendRow, SummaryOut, rupees
 from .transactions import _out as transaction_out
 
-router = APIRouter(prefix="/api", tags=["summary"])
+router = APIRouter(prefix="/api", tags=["summary"], dependencies=[Depends(book_ctx)])
 
 
 @router.get("/summary", response_model=SummaryOut)

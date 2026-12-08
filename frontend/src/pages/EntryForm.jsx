@@ -10,6 +10,7 @@ import PageLoader from "../components/PageLoader.jsx";
 import Required from "../components/Required.jsx";
 import useAutoClear from "../hooks/useAutoClear.js";
 import { accountLabel } from "../utils/accounts.js";
+import { useSession } from "../session/SessionContext.jsx";
 import { errorMessage } from "../utils/errors.js";
 import { categoryName } from "../utils/categories.js";
 import { todayISO } from "../utils/date.js";
@@ -38,6 +39,7 @@ export default function EntryForm() {
   const navigate = useNavigate();
   const location = useLocation();
   const { t } = useTranslation();
+  const { can } = useSession();
   const back = location.state?.back ?? "/entries";
 
   const [meta, setMeta] = useState(null); // { accounts, categories } once loaded
@@ -254,6 +256,18 @@ export default function EntryForm() {
     return (
       <div className="page">
         <Alert kind="error">{t("entry.missing")}</Alert>
+        <Link to={back} className="btn btn-ghost">
+          {t("entry.backToEntries")}
+        </Link>
+      </div>
+    );
+  }
+
+  // Reached by its address by someone whose role does not allow it.
+  if (editing ? entry && !can.edit(entry) : !can.write) {
+    return (
+      <div className="page">
+        <p className="callout">{t(editing ? "entry.notYours" : "entry.viewOnly")}</p>
         <Link to={back} className="btn btn-ghost">
           {t("entry.backToEntries")}
         </Link>

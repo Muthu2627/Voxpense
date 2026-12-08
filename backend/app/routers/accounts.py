@@ -7,6 +7,7 @@ Rules (from the prototype, section 8 of the planning notes):
   - Exactly one account is the default at any time.
   - An account cannot be deleted while entries use it (409 with the count),
     and the last account can never be deleted.
+  - Everyone in the book sees the accounts; only an Owner adds, edits or deletes them.
 """
 
 from __future__ import annotations
@@ -18,12 +19,13 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from ..db import get_db
+from ..deps import BookCtx, book_ctx, owner_only
 from ..errors import ApiError, not_found
 from ..ledger import account_out, accounts_with_balances, balances_paise
 from ..models import OWED_TYPES, Account, AiRequest, RequestOutcome, Transaction
 from ..schemas import AccountIn, AccountOut, paise
 
-router = APIRouter(prefix="/api/accounts", tags=["accounts"])
+router = APIRouter(prefix="/api/accounts", tags=["accounts"], dependencies=[Depends(book_ctx)])
 
 
 # --- helpers -----------------------------------------------------------------
@@ -89,7 +91,7 @@ def list_accounts(db: Session = Depends(get_db)) -> list[AccountOut]:
 
 
 @router.post("", response_model=AccountOut, status_code=status.HTTP_201_CREATED)
-def create_account(body: AccountIn, db: Session = Depends(get_db)) -> AccountOut:
+def create_account(body: AccountIn, db: Session = Depends(get_db), _ctx: BookCtx = Depends(owner_only)) -> AccountOut:
     _assert_unique_name(db, body.name)
     account = Account()
     _apply(account, body)
@@ -112,7 +114,9 @@ def create_account(body: AccountIn, db: Session = Depends(get_db)) -> AccountOut
 
 
 @router.put("/{account_id}", response_model=AccountOut)
-def update_account(account_id: int, body: AccountIn, db: Session = Depends(get_db)) -> AccountOut:
+def update_account(
+    account_id: int, body: AccountIn, db: Session = Depends(get_db), _ctx: BookCtx = Depends(owner_only)
+) -> AccountOut:
     account = _find(db, account_id)
     _assert_unique_name(db, body.name, exclude_id=account.id)
     if "type" not in body.model_fields_set:
@@ -138,7 +142,7 @@ def update_account(account_id: int, body: AccountIn, db: Session = Depends(get_d
 
 
 @router.delete("/{account_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_account(account_id: int, db: Session = Depends(get_db)) -> Response:
+def delete_account(account_id: int, db: Session = Depends(get_db), _ctx: BookCtx = Depends(owner_only)) -> Response:
     account = _find(db, account_id)
 
     entry_count = db.scalar(select(func.count(Transaction.id)).where(Transaction.account_id == account.id)) or 0

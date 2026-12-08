@@ -9,6 +9,22 @@ const KNOWN = {
   default_required: "accountForm.defaultLocked",
   last_account: "accountForm.keepOne",
   reset_disabled: "sample.disabled",
+  // signing in
+  auth_required: "errors.signedOut",
+  otp_invalid: "auth.codeWrong",
+  otp_expired: "auth.codeExpired",
+  otp_too_many: "auth.tooMany",
+  email_failed: "auth.emailFailed",
+  // books, roles and sharing
+  forbidden: "errors.forbidden",
+  not_your_entry: "entry.notYours",
+  not_member: "errors.notMember",
+  book_limit: "books.limit",
+  last_book: "books.lastBook",
+  already_member: "books.already",
+  invite_invalid: "join.invalid",
+  invite_expired: "join.expired",
+  last_owner: "family.lastOwner",
 };
 
 export function errorMessage(error, fallbackKey) {
@@ -19,6 +35,8 @@ export function errorMessage(error, fallbackKey) {
       ? i18n.t("entry.notEnough", { balance: error.data?.balance > 0 ? amount : "0" })
       : i18n.t("entry.moreThanDue", { due: amount });
   }
+  if (error?.code === "otp_wait") return i18n.t("auth.wait", { seconds: error.data?.wait ?? 30 });
+  if (error?.code === "otp_limit") return i18n.t("auth.codeLimit", { count: error.data?.minutes ?? 60 });
   if (error?.code === "account_in_use") {
     const count = error.data?.entry_count ?? 0;
     return count === 1 ? i18n.t("accountForm.inUseOne") : i18n.t("accountForm.inUseMany", { count });

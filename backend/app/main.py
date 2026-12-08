@@ -3,11 +3,14 @@
 One FastAPI app that serves the JSON API under /api and the built React app
 for every other path, so `docker compose up` gives a single site on port 3000.
 
-Startup (the `lifespan` function): create the tables if they do not exist and
-make sure a default Cash account and the standard categories exist. Sample
-entries are never loaded at startup; POST /api/admin/reset loads them on demand.
+Startup (the `lifespan` function): create the tables if they do not exist. People
+sign in with an email code (routers/auth.py); each gets their own book, created
+with a Cash account and the standard categories when they sign up (books.py).
+Sample entries are never loaded by themselves; POST /api/admin/reset loads them
+into the current book on demand.
 """
 
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -19,23 +22,28 @@ from . import db as database
 from .ai.engine import get_understander
 from .config import settings
 from .errors import install_error_handlers
-from .routers import accounts, admin, ai, ai_requests, meta, stt, summary, transactions
-from .seed import ensure_baseline
+from .routers import accounts, admin, ai, ai_requests, auth, books, meta, stt, summary, transactions
 
+log = logging.getLogger("voxpense")
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     database.create_tables()
-    with database.SessionLocal() as session:
-        ensure_baseline(session)  # a default Cash account + the categories, so the book is never empty
+    if settings.otp_on_screen:
+        log.warning(
+            "Email is not set up (SMTP_HOST, SMTP_USER, SMTP_PASSWORD): login codes are shown on the "
+            "login screen, so anyone can sign in as any email. Set them before putting this server online."
+        )
     yield
 
 
 app = FastAPI(title="Voxpense API", version="0.2.0", lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json")
 
 install_error_handlers(app)
+app.include_router(auth.router)
+app.include_router(books.router)
 app.include_router(meta.router)
 app.include_router(accounts.router)
 app.include_router(transactions.router)
@@ -60,6 +68,7 @@ def health() -> dict:
         "db": db_status,
         "ai_engine": get_understander().name,
         "gemini_key_set": settings.gemini_key_set,
+        "email": settings.email_enabled,
         "version": app.version,
     }
 

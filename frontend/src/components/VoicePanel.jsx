@@ -18,6 +18,7 @@ import "./VoicePanel.css";
 import { accountName } from "../utils/accounts.js";
 import { categoryName } from "../utils/categories.js";
 import { formatDate } from "../utils/date.js";
+import { useSession } from "../session/SessionContext.jsx";
 import { errorMessage } from "../utils/errors.js";
 import { formatINR } from "../utils/money.js";
 import {
@@ -138,7 +139,8 @@ export default function VoicePanel({ onClose, onDataChanged }) {
   const [voicePct, setVoicePct] = useState(null);
   const [sttPct, setSttPct] = useState(null); // the in-browser speech model downloading (first time only)
   const [mode, setMode] = useState(() => (readStored("voxpense.voiceMode", "speech") === "text" ? "text" : "speech"));
-  const [readAloud, setReadAloud] = useState(() => readStored("voxpense.readAloud", "1") !== "0");
+  const session = useSession();
+  const [readAloud, setReadAloud] = useState(() => session.settings?.read_aloud !== false);
   const [now, setNow] = useState(Date.now());
 
   // Conversation state lives in refs: async handlers always see the latest.
@@ -549,8 +551,9 @@ export default function VoicePanel({ onClose, onDataChanged }) {
       focusRef.current = out.focus_id ?? null;
       add({ from: "bot", kind: "answer", text: out.speak_text, answer: out.answer });
       say(out.speak_text);
-    } else if (out.error_code === "balance") {
-      // A change that would break the balance rule: say why; nothing was changed.
+    } else if (["balance", "read_only", "owner_only", "not_your_entry"].includes(out.error_code)) {
+      // A change that would break the balance rule, or that this person's role in the
+      // book does not allow: say why; nothing was changed, and the form is not offered.
       retireCards(false);
       resetConversation();
       add({ from: "bot", kind: "error", text: out.speak_text });
@@ -659,7 +662,7 @@ export default function VoicePanel({ onClose, onDataChanged }) {
 
     // Deferred so React's development double-mount doesn't greet twice.
     const greet = setTimeout(() => {
-      add({ from: "bot", kind: "info", text: t("voice.hello") });
+      add({ from: "bot", kind: "info", text: t(session.can.write ? "voice.hello" : "voice.viewerHello") });
       if (modeRef.current === "speech") say(t("voice.speakNow"));
       inputRef.current?.focus(); // Wispr Flow types into whatever box has focus
     }, 0);
@@ -763,7 +766,7 @@ export default function VoicePanel({ onClose, onDataChanged }) {
   function toggleReadAloud() {
     const next = !readAloud;
     setReadAloud(next);
-    store("voxpense.readAloud", next ? "1" : "0");
+    session.updateSettings({ read_aloud: next }); // this person's setting in the open book
     if (!next) stopSpeaking();
   }
 
@@ -791,7 +794,8 @@ export default function VoicePanel({ onClose, onDataChanged }) {
       ? t("voice.waitTranscribing")
       : null;
   const locked = lockNote != null;
-  const examples = t("voice.examples", { returnObjects: true });
+  // Someone who can only view the book is shown questions to ask, not entries to add.
+  const examples = t(session.can.write ? "voice.examples" : "voice.viewerExamples", { returnObjects: true });
 
   return (
     <div className="vp-root">

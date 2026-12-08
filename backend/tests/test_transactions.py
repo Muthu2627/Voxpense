@@ -156,41 +156,41 @@ def test_delete_restores_balance(client):
 # --- link to the voice request -----------------------------------------------
 
 
-def _new_request(edited=False):
+def _new_request(client, edited=False):
     from app import db as database
     from app.models import AiRequest, RequestMode
 
-    with database.SessionLocal() as session:
+    with database.use_book(database.SessionLocal(), client.book_id, client.user_id) as session:
         req = AiRequest(mode=RequestMode.SPEECH, lang="en", action="create", edited=edited)
         session.add(req)
         session.commit()
         return req.id
 
 
-def _request_state(request_id):
+def _request_state(client, request_id):
     from app import db as database
     from app.models import AiRequest
 
-    with database.SessionLocal() as session:
+    with database.use_book(database.SessionLocal(), client.book_id, client.user_id) as session:
         req = session.get(AiRequest, request_id)
         return req.outcome.value, req.transaction_id
 
 
 def test_saving_a_card_confirms_its_request(client):
     acc, cat = _ids(client)
-    req_id = _new_request()
+    req_id = _new_request(client)
     row = client.post("/api/transactions", json=_lunch(acc, cat, ai_request_id=req_id)).json()
     assert row["ai_request_id"] == req_id
-    assert _request_state(req_id) == ("CONFIRMED", row["id"])
+    assert _request_state(client, req_id) == ("CONFIRMED", row["id"])
 
 
 def test_saving_an_edited_card_marks_edited_then_undo(client):
     acc, cat = _ids(client)
-    req_id = _new_request(edited=True)
+    req_id = _new_request(client, edited=True)
     row = client.post("/api/transactions", json=_lunch(acc, cat, ai_request_id=req_id)).json()
-    assert _request_state(req_id)[0] == "EDITED"
+    assert _request_state(client, req_id)[0] == "EDITED"
     assert client.delete(f"/api/transactions/{row['id']}", params={"reason": "undo"}).status_code == 204
-    assert _request_state(req_id)[0] == "UNDONE"
+    assert _request_state(client, req_id)[0] == "UNDONE"
 
 
 def test_unknown_request_id_is_rejected(client):

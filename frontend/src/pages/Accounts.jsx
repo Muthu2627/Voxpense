@@ -5,8 +5,10 @@ import { getAccounts } from "../api/index.js";
 import ChevronRightIcon from "../assets/svgs/chevron-right.svg?react";
 import PlusIcon from "../assets/svgs/plus.svg?react";
 import Alert from "../components/Alert.jsx";
+import MaybeLink from "../components/MaybeLink.jsx";
 import PageLoader from "../components/PageLoader.jsx";
 import useFlashMessage from "../hooks/useFlashMessage.js";
+import { useSession } from "../session/SessionContext.jsx";
 import { ACCOUNT_TYPES, accountName, accountTypeName } from "../utils/accounts.js";
 import { accountIcon } from "../utils/icons.js";
 import { formatINR } from "../utils/money.js";
@@ -28,6 +30,7 @@ export default function Accounts() {
   const [accounts, setAccounts] = useState(null); // null while loading
   const [loadFailed, setLoadFailed] = useState(false);
   const { t } = useTranslation();
+  const { can } = useSession();
 
   // "Saved" / "Deleted" message handed over by the account form
   const [message, clearMessage] = useFlashMessage();
@@ -66,7 +69,7 @@ export default function Accounts() {
             const { Icon, color } = accountIcon(account);
             return (
               <li key={account.id}>
-                <Link to={`/accounts/${account.id}/edit`} className="acc-row">
+                <MaybeLink to={can.manage ? `/accounts/${account.id}/edit` : null} className="acc-row">
                   <span className="opt-ico big" style={{ "--ico": color }}>
                     <Icon />
                   </span>
@@ -78,20 +81,26 @@ export default function Accounts() {
                     <span className="acc-type">{accountTypeName(account.type)}</span>
                   </span>
                   <Balance account={account} />
-                  <span className="acc-arrow">
-                    <ChevronRightIcon />
-                  </span>
-                </Link>
+                  {can.manage && (
+                    <span className="acc-arrow">
+                      <ChevronRightIcon />
+                    </span>
+                  )}
+                </MaybeLink>
               </li>
             );
           })}
         </ul>
       )}
 
-      <Link to="/accounts/new" className="btn btn-primary">
-        <PlusIcon />
-        {t("accounts.addAccount")}
-      </Link>
+      {can.manage ? (
+        <Link to="/accounts/new" className="btn btn-primary">
+          <PlusIcon />
+          {t("accounts.addAccount")}
+        </Link>
+      ) : (
+        <p className="callout">{t("accounts.ownersOnly")}</p>
+      )}
 
       <section className="section" aria-labelledby="soon-title">
         <h2 id="soon-title">{t("accounts.moreTypes")}</h2>

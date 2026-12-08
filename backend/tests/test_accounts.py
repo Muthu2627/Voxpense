@@ -131,7 +131,7 @@ def test_last_account_cannot_be_deleted(client):
     from app import db as database
     from app.models import Transaction
 
-    with database.SessionLocal() as session:
+    with database.use_book(database.SessionLocal(), client.book_id, client.user_id) as session:
         session.execute(delete(Transaction))
         session.commit()
 

@@ -7,6 +7,7 @@ import ConfirmDialog from "../components/ConfirmDialog.jsx";
 import Dropdown from "../components/Dropdown.jsx";
 import PageLoader from "../components/PageLoader.jsx";
 import Required from "../components/Required.jsx";
+import { useSession } from "../session/SessionContext.jsx";
 import { ACCOUNT_TYPES, accountName, accountTypeName, isOwedType } from "../utils/accounts.js";
 import { errorMessage } from "../utils/errors.js";
 import { accountIcon } from "../utils/icons.js";
@@ -19,6 +20,7 @@ export default function AccountForm() {
   const accountId = Number(id);
   const navigate = useNavigate();
   const { t } = useTranslation();
+  const { can } = useSession();
 
   // Loan and Investment are listed but can't be chosen yet.
   const typeOptions = ACCOUNT_TYPES.map((type) => ({
@@ -160,6 +162,17 @@ export default function AccountForm() {
     }
   }
 
+  if (!can.manage) {
+    // reached by its address: accounts are the Owner's to change
+    return (
+      <div className="page">
+        <p className="callout">{t("accounts.ownersOnly")}</p>
+        <Link to="/accounts" className="btn btn-ghost">
+          {t("accountForm.backToAccounts")}
+        </Link>
+      </div>
+    );
+  }
   if (loadFailed) {
     return <Alert kind="error">{t("accountForm.loadFailed")}</Alert>;
   }

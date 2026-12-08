@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Logo from "../assets/svgs/logo.svg?react";
 import { useTranslation } from "react-i18next";
-import { matchPath, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Link, matchPath, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { ROUTES, SETTINGS, SIDE_NAV, SPEAK, SUB_ROUTES, TAB_BAR } from "../routes.jsx";
-import { getAutoListen } from "../utils/prefs.js";
+import { useSession } from "../session/SessionContext.jsx";
 import { VoiceContext } from "../voice/VoiceContext.jsx";
+import BookSwitcher from "./BookSwitcher.jsx";
 import SampleDataPrompt from "./SampleDataPrompt.jsx";
 import VoicePanel from "./VoicePanel.jsx";
 
@@ -17,6 +18,10 @@ import VoicePanel from "./VoicePanel.jsx";
 export default function AppShell() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const session = useSession();
+  const { book, can, user, invites } = session;
+  // tabs a Viewer has no use for (Add) are left out
+  const allowed = (route) => !route.needs || can[route.needs];
   // bumped after sample data is loaded or the voice panel saved something, so the open screen fetches again
   const [dataVersion, setDataVersion] = useState(0);
   const location = useLocation();
@@ -55,11 +60,24 @@ export default function AppShell() {
   const openVoiceRef = useRef(openVoice);
   openVoiceRef.current = openVoice;
   const autoListenDone = useRef(false);
+  const autoListenOn = useRef(false); // this person's setting in the open book
+  autoListenOn.current = Boolean(session.settings?.auto_listen);
   const autoListen = useCallback(() => {
     if (autoListenDone.current) return;
     autoListenDone.current = true;
-    if (getAutoListen()) openVoiceRef.current();
+    if (autoListenOn.current) openVoiceRef.current();
   }, []);
+
+  // A different book: the panel's conversation belongs to the old one, so it closes;
+  // the screen behind is rebuilt for the new book (the Outlet key below).
+  const bookId = book.id;
+  const lastBook = useRef(bookId);
+  useEffect(() => {
+    if (lastBook.current === bookId) return;
+    lastBook.current = bookId;
+    voiceChanged.current = false;
+    if (voiceOpen) closeVoice();
+  }, [bookId, voiceOpen, closeVoice]);
 
   return (
     <VoiceContext.Provider value={voice}>
@@ -72,6 +90,8 @@ export default function AppShell() {
             </span>
           </div>
 
+          <BookSwitcher id="side-book" />
+
           <button type="button" className={`side-speak${voiceOpen ? " active" : ""}`} onClick={openVoice}>
             <span className="mic">
               <SPEAK.Icon />
@@ -81,13 +101,26 @@ export default function AppShell() {
           </button>
 
           <nav className="side-nav" aria-label={t("nav.main")}>
-            {SIDE_NAV.map(({ id, path, title, Icon }) => (
+            {SIDE_NAV.filter(allowed).map(({ id, path, title, Icon }) => (
               <NavLink key={id} to={path} end={path === "/"}>
                 <Icon />
                 {t(title)}
               </NavLink>
             ))}
           </nav>
+
+          <div className="side-user">
+            <span className="avatar" aria-hidden="true">
+              {user.name.trim().charAt(0).toUpperCase()}
+            </span>
+            <span className="side-user-text">
+              <strong>{user.name}</strong>
+              <small>{t(`roles.${session.role}`)}</small>
+            </span>
+            <button type="button" className="link" onClick={session.signOut}>
+              {t("auth.signOut")}
+            </button>
+          </div>
         </aside>
 
         <div className="content">
@@ -96,18 +129,25 @@ export default function AppShell() {
               <Logo className="topbar-logo" aria-hidden="true" />
               <h1>{current && current.id !== "speak" ? t(current.title) : "Voxpense"}</h1>
             </div>
+            <BookSwitcher id="top-book" compact />
             <NavLink to={SETTINGS.path} className="topbar-btn" aria-label={t(SETTINGS.label)}>
               <SETTINGS.Icon />
             </NavLink>
           </header>
 
           <main>
-            <Outlet key={dataVersion} />
+            {invites.length > 0 && !pathname.startsWith("/settings/books") && (
+              <Link to="/settings/books" className="callout invite-note">
+                {t("books.invitedNote", { count: invites.length })}
+              </Link>
+            )}
+            {/* a new key rebuilds the screen: after data changed elsewhere, or for another book */}
+            <Outlet key={`${book.id}-${dataVersion}`} />
           </main>
         </div>
 
         <nav className="tabbar" aria-label={t("nav.main")}>
-          {TAB_BAR.map(({ id, path, label, shortLabel, Icon }) =>
+          {TAB_BAR.filter(allowed).map(({ id, path, label, shortLabel, Icon }) =>
             id === "speak" ? (
               <button
                 key={id}
@@ -136,7 +176,8 @@ export default function AppShell() {
           )}
         </nav>
 
-        <SampleDataPrompt onLoaded={() => setDataVersion((v) => v + 1)} onSettled={autoListen} />
+        {/* asked per book, and only of an Owner (it replaces what is in the book) */}
+        <SampleDataPrompt key={book.id} canLoad={can.manage} onLoaded={() => setDataVersion((v) => v + 1)} onSettled={autoListen} />
 
         {voiceOpen && (
           <VoicePanel

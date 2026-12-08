@@ -13,6 +13,8 @@ import EntryForm from "./pages/EntryForm.jsx";
 import Accounts from "./pages/Accounts.jsx";
 import AccountForm from "./pages/AccountForm.jsx";
 import Settings from "./pages/Settings.jsx";
+import Books from "./pages/Books.jsx";
+import Family from "./pages/Family.jsx";
 
 // Single source of truth for the app's tabs: the router, the phone tab bar and
 // the desktop sidebar are all built from this list. label (short, for the tab
@@ -21,7 +23,8 @@ export const ROUTES = [
   { id: "home", path: "/", label: "nav.home", title: "nav.home", Icon: HomeIcon, Page: Home },
   { id: "entries", path: "/entries", label: "nav.entries", title: "nav.entries", Icon: ListIcon, Page: Entries },
   { id: "speak", path: "/speak", label: "nav.speak", shortLabel: "nav.speakShort", title: "nav.speak", Icon: VoiceIcon, Page: Speak },
-  { id: "add", path: "/add", label: "nav.add", title: "nav.addEntry", Icon: PlusIcon, Page: EntryForm },
+  // needs "write": hidden from someone who can only view the book
+  { id: "add", path: "/add", label: "nav.add", title: "nav.addEntry", Icon: PlusIcon, Page: EntryForm, needs: "write" },
   { id: "accounts", path: "/accounts", label: "nav.accounts", title: "nav.accounts", Icon: WalletIcon, Page: Accounts },
   { id: "settings", path: "/settings", label: "nav.settings", title: "nav.settings", Icon: GearIcon, Page: Settings },
 ];
@@ -32,6 +35,8 @@ export const SUB_ROUTES = [
   { id: "entry-edit", path: "/entries/:id/edit", title: "nav.editEntry", Page: EntryForm },
   { id: "account-new", path: "/accounts/new", title: "nav.addAccount", Page: AccountForm },
   { id: "account-edit", path: "/accounts/:id/edit", title: "nav.editAccount", Page: AccountForm },
+  { id: "books", path: "/settings/books", title: "nav.books", Page: Books },
+  { id: "family", path: "/settings/family", title: "nav.family", Page: Family },
 ];
 
 const byId = Object.fromEntries(ROUTES.map((r) => [r.id, r]));

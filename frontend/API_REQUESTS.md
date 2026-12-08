@@ -96,3 +96,14 @@ The History screen asks for `limit=500` and, when `count` is larger, says "Showi
 - **Credit card fields:** `bill_day`, `due_day` and `autopay` are shown as "Coming soon" but sent back unchanged on `PUT`, so editing a card doesn't clear them.
 - **Names:** accounts and categories are shown by `name` exactly as stored; the account form sends `name` (the server's `duplicate_name` now names `field: "name"`).
 - **Errors:** `duplicate_name`, `default_required`, `account_in_use` (with `entry_count`), `last_account`, `not_found`, `reset_disabled` and field errors (`field`) have their own messages in English and Tamil; anything else shows a general "Couldn't save…" message.
+
+---
+
+## Login, books and sharing (added with the frontend, on `feature/accounts-books-sharing`)
+
+Built together with the server on this branch, so nothing is outstanding. The contract is in `docs/API.md` under "Signing in, books and sharing". What the frontend relies on:
+
+- the session cookie (no token in the page), and `401 auth_required` to show the login screen;
+- `X-Book-Id` on every data call, sent from `src/api/index.js`;
+- `created_by` on transactions for "added by", and `book.role` in `/api/meta` and `/api/auth/me` for hiding what a role cannot do (the server enforces the same rules);
+- `GET/PATCH /api/settings` for language, auto-listen and read-aloud per person per book.

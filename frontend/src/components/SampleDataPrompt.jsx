@@ -9,10 +9,11 @@ import ConfirmDialog from "./ConfirmDialog.jsx";
 // "nothing added" means no transactions and no account besides that one.
 // Once the user adds an account or a transaction, it is never asked again.
 // "Start empty" just closes it for now.
+//   canLoad    false for someone who is not an Owner of the book: never asked
 //   onLoaded   called after the sample data is in, so the screen can reload
 //   onSettled  called once the prompt is out of the way: it was not needed,
 //              or the user answered it
-export default function SampleDataPrompt({ onLoaded, onSettled }) {
+export default function SampleDataPrompt({ canLoad = true, onLoaded, onSettled }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -20,6 +21,10 @@ export default function SampleDataPrompt({ onLoaded, onSettled }) {
 
   useEffect(() => {
     let cancelled = false;
+    if (!canLoad) {
+      onSettled?.(); // not this person's to decide: nothing to ask
+      return undefined;
+    }
     Promise.all([getMeta(), getTransactions({ period: "all", limit: 1 })])
       .then(([meta, { count }]) => {
         if (cancelled) return;

@@ -77,7 +77,7 @@ def test_a_users_own_category_is_spoken_as_typed(client):
     from app import db as database
     from app.models import Category, EntryKind
 
-    with database.SessionLocal() as session:
+    with database.use_book(database.SessionLocal(), client.book_id, client.user_id) as session:
         session.add(Category(kind=EntryKind.EXPENSE, name="Kids tuition", keywords=["tuition class"]))
         session.commit()
     out = _ai(client, "tuition class 800 cash", lang="ta")

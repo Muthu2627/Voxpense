@@ -127,7 +127,7 @@ def test_stt_without_a_key_says_so(client):
 def test_parser_understands_most_labelled_sentences(client):
     from tests.corpus.score import Book, score
 
-    book = Book()
+    book = Book(client.book_id, client.user_id)
     for lang in ("en", "ta"):
         res = score(lang, book=book, understander=RuleBasedParser())
         assert res["total"] >= 900 and res["rate"] >= 0.9, (lang, res["rate"])
@@ -221,7 +221,7 @@ REAL = [  # (said while a card is open?, said, tool, expected args subset)
 def test_real_phrases_from_the_usage_log(client):
     from tests.corpus.score import OPEN_CARD, Book
 
-    book = Book()
+    book = Book(client.book_id, client.user_id)
     parser = RuleBasedParser()
     for pending, said, tool, expected in REAL:
         call = parser.understand(said, book.context("ta", OPEN_CARD if pending else None))

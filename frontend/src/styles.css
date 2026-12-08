@@ -1532,3 +1532,261 @@ button.say-cta { border: 2px solid var(--accent); }
   right: -10px;
   box-shadow: 0 0 0 2px var(--accent);
 }
+
+/* ---------- signing in (no shell around it) ---------- */
+.auth {
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+  background: var(--sunk);
+}
+
+.auth-card {
+  width: min(440px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--surface);
+}
+
+.auth-card h1 { margin: 0; font-size: 1.5rem; line-height: 1.2; }
+.auth-card p { margin: 0; }
+
+.auth-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 1.625rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.auth-brand .brand-name span { color: var(--accent); }
+.auth-logo { width: 44px; height: 44px; }
+.auth-lang { align-self: center; }
+
+.seg-small button { min-height: 36px; padding: 4px 14px; font-size: 0.875rem; }
+
+/* the six digits, spaced so they are easy to read and type */
+.otp-in,
+.code-in {
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: 0.3em;
+  text-align: center;
+}
+
+.code-in { letter-spacing: 0.2em; text-transform: uppercase; }
+
+.otp-code {
+  display: block;
+  font-size: 1.75rem;
+  letter-spacing: 0.3em;
+  color: var(--accent);
+}
+
+.callout span { font-weight: 400; }
+
+/* ---------- which book is open ---------- */
+.book-switch {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.book-switch-label {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+/* in the phone's top bar: just the dropdown, as wide as the name needs */
+.book-switch.compact {
+  flex: 0 1 190px;
+  min-width: 0;
+}
+
+.book-switch.compact .dropdown-btn { min-height: 44px; }
+
+@media (min-width: 900px) {
+  .book-switch.compact { display: none; } /* the sidebar has it */
+}
+
+/* ---------- the signed-in person, at the foot of the sidebar ---------- */
+.side-user {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.side-user-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.side-user-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-user-text small { color: var(--ink-2); }
+/* "Sign out": a quiet text button, not a boxed browser button */
+.side-user .link {
+  flex: none;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.side-user .link:hover {
+  background: var(--sunk);
+  color: var(--ink);
+}
+
+.avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 800;
+}
+
+/* ---------- rows with buttons (books, people, invitations) ---------- */
+.acc-row.plain,
+.tx.plain { cursor: default; }
+
+.row-actions {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-small {
+  min-height: 44px;
+  padding: 6px 14px;
+  border-radius: 12px;
+  font-size: 0.875rem;
+}
+
+.member-row .dropdown { min-width: 132px; }
+.member-row .dropdown-btn { min-height: 44px; }
+
+/* on a narrow phone the buttons go under the name */
+@media (max-width: 560px) {
+  .book-row,
+  .member-row,
+  .invite-row { flex-wrap: wrap; }
+
+  .book-row .row-actions,
+  .member-row .row-actions,
+  .invite-row .row-actions { flex: 1 0 100%; justify-content: flex-start; }
+}
+
+/* roles: Owner blue, Member green, Viewer grey */
+.badge.role-OWNER { background: var(--accent-soft); color: var(--accent); }
+.badge.role-MEMBER { background: var(--income-soft); color: var(--income); }
+.badge.role-VIEWER { background: var(--sunk); color: var(--ink-2); }
+
+.role-help {
+  margin: 0;
+  display: grid;
+  gap: 14px;
+  font-size: 0.875rem;
+  color: var(--ink-2);
+}
+
+.role-help div { display: grid; gap: 4px; justify-items: start; }
+.role-help dd { margin: 0; }
+
+/* A page with a side note: the note sits under the page on a phone, and in a
+   column beside it (staying in view while scrolling) on a wide screen. */
+.with-aside {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.side-note { display: flex; flex-direction: column; gap: 12px; }
+.side-note h2 { margin: 0; font-size: 1rem; }
+
+@media (min-width: 1280px) {
+  .with-aside {
+    flex-direction: row;
+    align-items: flex-start;
+  }
+
+  .with-aside > .page { flex: 1 1 auto; min-width: 0; }
+
+  .side-note {
+    flex: 0 0 260px;
+    position: sticky;
+    top: 24px;
+  }
+}
+
+.invite-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+/* "you have an invitation", above every screen */
+a.invite-note {
+  display: block;
+  margin-bottom: 16px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* an action that failed inside a confirmation modal */
+.err {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--expense-soft);
+  color: var(--expense);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+/* a group inside a section or card: "Active 2", "Invited 1", "Codes you made 1" */
+.group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 0 8px;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--ink-2);
+}
+
+.card .group-head { margin: 4px 0 0; }
+
+/* someone invited who has not joined yet */
+.avatar.pending {
+  background: var(--sunk);
+  color: var(--ink-2);
+  border: 1px dashed var(--ink-2);
+}

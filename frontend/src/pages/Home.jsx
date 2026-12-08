@@ -5,8 +5,10 @@ import { getMeta, getSummary } from "../api/index.js";
 import VoiceIcon from "../assets/svgs/voice.svg?react";
 import Alert from "../components/Alert.jsx";
 import EntryRow from "../components/EntryRow.jsx";
+import MaybeLink from "../components/MaybeLink.jsx";
 import PageLoader from "../components/PageLoader.jsx";
 import SpendTable from "../components/SpendTable.jsx";
+import { useSession } from "../session/SessionContext.jsx";
 import { accountName, accountTypeName } from "../utils/accounts.js";
 import { categoryName } from "../utils/categories.js";
 import { formatRange } from "../utils/date.js";
@@ -22,11 +24,13 @@ const RECENT_COUNT = 8;
 //   balance  { account_id, balance, is_owed } from the summary
 function BalanceRow({ account, balance: { balance, is_owed: owed } }) {
   const { t } = useTranslation();
+  const { can } = useSession();
   const { Icon, color } = accountIcon(account);
   const due = Math.max(0, -balance);
   return (
     <li>
-      <Link to={`/accounts/${account.id}/edit`} className="acc-row">
+      {/* only an Owner edits accounts; everyone else just sees the balance */}
+      <MaybeLink to={can.manage ? `/accounts/${account.id}/edit` : null} className="acc-row">
         <span className="opt-ico big" style={{ "--ico": color }}>
           <Icon />
         </span>
@@ -39,7 +43,7 @@ function BalanceRow({ account, balance: { balance, is_owed: owed } }) {
         ) : (
           <span className={balance < 0 ? "acc-amount owed" : "acc-amount"}>{formatINR(balance)}</span>
         )}
-      </Link>
+      </MaybeLink>
     </li>
   );
 }
@@ -47,6 +51,7 @@ function BalanceRow({ account, balance: { balance, is_owed: owed } }) {
 export default function Home() {
   const { t } = useTranslation();
   const { openVoice } = useVoice();
+  const { can } = useSession();
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const period = HOME_PERIODS.includes(params.get("period")) ? params.get("period") : DEFAULT_PERIOD;
@@ -188,7 +193,7 @@ export default function Home() {
               {t("home.balances")} <small>{t("home.asOfToday")}</small>
             </h2>
             <Link to="/accounts" className="link">
-              {t("home.manage")}
+              {can.manage ? t("home.manage") : t("home.seeAll")}
             </Link>
           </div>
           {balances.length === 0 && <p className="empty">{t("accounts.none")}</p>}

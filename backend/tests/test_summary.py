@@ -85,7 +85,7 @@ def test_unknown_period_is_422(client):
     assert res.status_code == 422 and res.json()["field"] == "period"
 
 
-def test_median_amount_helper():
+def test_median_amount_helper(client):
     import os
 
     os.environ.setdefault("DATABASE_URL", "sqlite:///:memory:")
@@ -93,7 +93,7 @@ def test_median_amount_helper():
     from app.ledger import DEFAULT_USUAL_PAISE, median_amount_paise
     from app.models import Category
 
-    with database.SessionLocal() as session:
+    with database.use_book(database.SessionLocal(), client.book_id, client.user_id) as session:
         ids = {c.name: c.id for c in session.query(Category).all()}
         assert median_amount_paise(session, ids["Milk & dairy"]) == 30_00
         assert median_amount_paise(session, ids["Salary"]) == DEFAULT_USUAL_PAISE  # no entries

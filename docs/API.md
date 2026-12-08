@@ -11,6 +11,36 @@ Status: every route the prototype needs is in. Gemini understanding (Muthu) plug
 
 ---
 
+## Signing in, books and sharing
+
+Every endpoint except `GET /api/health` and `/api/auth/request-otp|verify` needs a signed-in person, and every data endpoint (meta, accounts, transactions, summary, ai, ai-requests, stt, settings, admin/reset) works on **one book**.
+
+- **Session**: `POST /api/auth/verify` sets an httpOnly cookie (`vox_session`, 90 days, sliding). The browser sends it by itself; there is no token to store. Without it: `401 {"code": "auth_required"}`.
+- **Book**: send `X-Book-Id: <id>`. Without the header the person's first book is used. A book they are not in: `403 {"code": "not_member"}`.
+- **Roles** in a book: `OWNER` (everything), `MEMBER` (adds transactions; edits and deletes only the ones they added, else `403 not_your_entry`; no account changes), `VIEWER` (reads only; changes answer `403 forbidden`).
+
+| Endpoint | What it does |
+|---|---|
+| `POST /api/auth/request-otp {email}` | Makes a 6-digit code (10 minutes, 5 tries). `{delivery: "email" \| "screen", is_new, code?}`. `code` is only returned when the server has no email set up. `429 otp_wait` (30 s between codes for one email), `429 otp_limit` (ten codes an hour for one email; `minutes` says when to try again). |
+| `POST /api/auth/verify {email, code, name?, settings?}` | Signs in. The first time, `name` is required (`422 name_required`) and the person's first book is created. `400 otp_invalid` (with `tries_left`), `400 otp_expired`. Returns the `me` body. |
+| `GET /api/auth/me` | `{user: {id, email, name}, books: [{id, name, role, member_count, settings}], invites: [...], max_books: 3}` |
+| `PATCH /api/auth/me {name}` · `POST /api/auth/logout` | Rename yourself · sign out (204). |
+| `POST /api/books {name, settings?}` | New book with Cash + the categories. `409 book_limit` when already in 3 books (created or joined). Returns `me`. |
+| `PATCH /api/books/{id} {name}` · `DELETE /api/books/{id}` | Owner only. Deleting removes its data for everyone; `409 last_book` for your only book. Returns `me`. |
+| `GET /api/books/{id}/members` | `[{user_id, name, email, role, is_you}]` |
+| `PATCH /api/books/{id}/members/{user_id} {role}` | Owner only. `409 last_owner` if it would leave no owner. |
+| `DELETE /api/books/{id}/members/{user_id}` | An owner removes someone; your own id leaves the book. Returns `me`. |
+| `GET` / `POST /api/books/{id}/invites {role, email?}` | Owner only. With `email`: for that person, who accepts it in the app (and is emailed when email is set up). Without: a **family code** (8 letters, 7 days) several people can use. |
+| `DELETE /api/books/{id}/invites/{invite_id}` | Cancel an invitation (204). |
+| `GET /api/invites/{code}` | `{book_name, role, invited_by, already_member}` |
+| `POST /api/invites/accept {code, settings?}` | Join with a code. `404 invite_invalid`, `410 invite_expired`, `409 book_limit`, `409 already_member`. |
+| `POST /api/invites/{id}/accept` · `/decline` | Answer an invitation addressed to your email. |
+| `GET` / `PATCH /api/settings {lang?, auto_listen?, read_aloud?}` | Your own settings in the current book (any role). |
+
+Changes to existing shapes: `GET /api/meta` adds `book {id, name, role, member_count}`, `user {id, name}` and `settings`; a transaction adds `created_by: {id, name} | null`; `POST /api/admin/reset` now empties and fills **only the current book** and is owner only; `/api/ai` can answer `error_code` `read_only`, `owner_only` or `not_your_entry`.
+
+Category and account ids are no longer the same for everyone (each book has its own rows): always take ids from `GET /api/meta`.
+
 ## Conventions
 
 - Everything is JSON. Send `Content-Type: application/json` on POST and PUT.

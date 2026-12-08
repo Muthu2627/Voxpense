@@ -68,6 +68,9 @@ class MetaOut(ApiModel):
     ai_engine: str  # "gemini" or "parser"
     gemini_key_set: bool
     stt_available: bool = False  # POST /api/stt works (for browsers without their own recogniser)
+    book: dict | None = None  # {id, name, role, member_count}: the book this data is from
+    user: dict | None = None  # {id, name}: who is signed in
+    settings: dict | None = None  # the caller's own settings in this book
 
 
 # --- account input -----------------------------------------------------------
@@ -132,6 +135,13 @@ class TransactionIn(BaseModel):
         return v.strip()
 
 
+class PersonOut(ApiModel):
+    """Someone in the book, as shown next to what they added."""
+
+    id: int
+    name: str
+
+
 class TransactionOut(ApiModel):
     id: int
     type: EntryKind
@@ -143,6 +153,7 @@ class TransactionOut(ApiModel):
     source: EntrySource
     ai_request_id: int | None = None
     created_at: datetime
+    created_by: PersonOut | None = None  # who added it; shown in a shared book
 
 
 class DateRange(BaseModel):
@@ -232,6 +243,7 @@ class EntryRow(BaseModel):
     category_id: int | None
     date: _dt.date
     note: str = ""
+    created_by: str | None = None  # the name of who added it
 
 
 class Pick(BaseModel):
@@ -336,7 +348,8 @@ class AiOut(BaseModel):
     usual_amount: int | float | None = None
     answer: Answer | None = None  # answer only
     # error only. balance: a change was refused because it would break the account's balance rule
-    error_code: Literal["not_understood", "ai_busy", "balance"] | None = None
+    # read_only / owner_only / not_your_entry: the person's role in the book does not allow it
+    error_code: Literal["not_understood", "ai_busy", "balance", "read_only", "owner_only", "not_your_entry"] | None = None
     # control only. open: go to `target` (add | history | home | accounts | settings), with `card`
     # to prefill the form; set_language: switch the app to `target` (en | ta).
     intent: Literal["confirm", "cancel", "undo", "close", "list_options", "open", "set_language",
@@ -388,3 +401,134 @@ class AiRequestPatch(BaseModel):
     outcome: Literal["CANCELLED", "FAILED", "UNDONE"]
     followups: int | None = Field(default=None, ge=0)
     edited: bool | None = None
+
+
+# --- people, books and sharing -------------------------------------------------
+
+from .models import Role  # noqa: E402
+
+_EMAIL = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+
+
+class OtpRequestIn(BaseModel):
+    email: str = Field(max_length=254, pattern=_EMAIL)
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def _trim(cls, v):
+        return v.strip() if isinstance(v, str) else v
+
+
+class OtpRequestOut(BaseModel):
+    """`delivery` says where the code went. "screen": email is not set up on this
+    server, so the code is in `code` and the login screen shows it."""
+
+    delivery: Literal["email", "screen"]
+    is_new: bool  # no account with this email yet: the next step also asks for a name
+    code: str | None = None
+
+
+class BookSettings(BaseModel):
+    """A person's own settings inside one book."""
+
+    lang: Literal["en", "ta"] = "en"
+    auto_listen: bool = False
+    read_aloud: bool = True
+
+
+class BookSettingsPatch(BaseModel):
+    lang: Literal["en", "ta"] | None = None
+    auto_listen: bool | None = None
+    read_aloud: bool | None = None
+
+
+class OtpVerifyIn(OtpRequestIn):
+    code: str = Field(min_length=4, max_length=8)
+    name: str | None = Field(default=None, max_length=60)  # needed the first time
+    settings: BookSettingsPatch | None = None  # the device's choices, for the first book
+
+
+class UserOut(ApiModel):
+    id: int
+    email: str
+    name: str
+
+
+class BookOut(BaseModel):
+    id: int
+    name: str
+    role: Role  # the caller's role in it
+    member_count: int
+    settings: BookSettings  # the caller's settings in it
+
+
+class InviteOut(BaseModel):
+    id: int
+    book_id: int
+    book_name: str
+    role: Role
+    email: str | None  # None: a family code anyone with it can use
+    code: str
+    invited_by: str
+    expires_at: datetime
+    uses: int = 0
+
+
+class MeOut(BaseModel):
+    user: UserOut
+    books: list[BookOut]
+    invites: list[InviteOut]  # invitations addressed to this person's email
+    max_books: int
+
+
+class ProfileIn(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _trim(cls, v):
+        return v.strip() if isinstance(v, str) else v
+
+
+class BookIn(ProfileIn):
+    settings: BookSettingsPatch | None = None
+
+
+class MemberOut(BaseModel):
+    user_id: int
+    name: str
+    email: str
+    role: Role
+    is_you: bool = False
+
+
+class MemberPatch(BaseModel):
+    role: Role
+
+
+class InviteIn(BaseModel):
+    role: Role
+    email: str | None = Field(default=None, max_length=254, pattern=_EMAIL)
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def _trim(cls, v):
+        return (v.strip() or None) if isinstance(v, str) else v
+
+
+class InviteAcceptIn(BaseModel):
+    code: str = Field(min_length=4, max_length=16)
+    settings: BookSettingsPatch | None = None
+
+
+class InviteAnswerIn(BaseModel):
+    settings: BookSettingsPatch | None = None
+
+
+class InvitePreview(BaseModel):
+    """What a code leads to, shown before joining."""
+
+    book_name: str
+    role: Role
+    invited_by: str
+    already_member: bool
