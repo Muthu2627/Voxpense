@@ -160,9 +160,23 @@ export default function TransferForm() {
       </div>
     );
   }
+  // the same tabs as the Add form, so the three kinds of entry sit side by side
+  const tabs = !editing && (
+    <div className="seg" role="group" aria-label={t("types.entryType")}>
+      {["EXPENSE", "INCOME"].map((type) => (
+        <button key={type} type="button" aria-pressed="false" onClick={() => navigate("/add", { replace: true, state: { type } })}>
+          {t(`types.${type.toLowerCase()}`)}
+        </button>
+      ))}
+      <button type="button" aria-pressed="true">
+        {t("types.transfer")}
+      </button>
+    </div>
+  );
   if (accounts.length < 2) {
     return (
       <div className="page">
+        {tabs}
         <p className="callout">{t("transfer.needTwo")}</p>
         {can.manage && (
           <Link to="/accounts/new" className="btn btn-primary">
@@ -175,6 +189,7 @@ export default function TransferForm() {
 
   return (
     <form className="form" onSubmit={handleSubmit} noValidate>
+      {tabs}
       <p className="muted">{t("transfer.hint")}</p>
 
       {errorList.length > 0 && (

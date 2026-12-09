@@ -85,6 +85,8 @@ const en = {
     custom: "Custom dates",
   },
   entry: {
+    expenseHint: "Money you spent. It is taken from the account you choose and counted as spent.",
+    incomeHint: "Money you received. It is added to the account you choose and counted as income.",
     notYours: "Someone else added this transaction, so you can't change it. An owner of the book can.",
     viewOnly: "You can only view this book, so you can't add transactions to it.",
     notEnough: "This account has only ₹{{balance}}. Choose another account or a smaller amount.",
@@ -334,6 +336,11 @@ const en = {
     INVESTMENT: "Investment",
   },
   voice: {
+    goodMorning: "Good morning, {{name}}.",
+    goodAfternoon: "Good afternoon, {{name}}.",
+    goodEvening: "Good evening, {{name}}.",
+    noteDown: "What shall I note down?",
+    viewerAsk: "What would you like to know?",
     viewerHello: "You can view this book. Ask me a question about it.",
     viewerExamples: ["How much did we spend this month?", "What is the cash balance?", "What was the last transaction?"],
     title: "Talk to Vox",
@@ -354,7 +361,6 @@ const en = {
       gemma: "AI: Gemma (backup)",
       parser: "Simple parser · Gemini key not set",
     },
-    speakNow: "Speak now.",
     hello: "Tell me what you spent or received, or ask a question.",
     trySaying: "Try saying",
     examples: [

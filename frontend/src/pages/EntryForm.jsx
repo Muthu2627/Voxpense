@@ -47,7 +47,8 @@ export default function EntryForm() {
   const [entry, setEntry] = useState(null); // the entry being edited, once loaded
   const [missing, setMissing] = useState(false); // the entry to edit doesn't exist
 
-  const [type, setType] = useState("EXPENSE");
+  // the transfer form's Expense / Income tabs open this form on that type
+  const [type, setType] = useState(location.state?.type === "INCOME" ? "INCOME" : "EXPENSE");
   const [amount, setAmount] = useState("");
   const [accountId, setAccountId] = useState("");
   const [categoryId, setCategoryId] = useState("");
@@ -294,19 +295,23 @@ export default function EntryForm() {
 
   return (
     <form className="form" onSubmit={handleSubmit} noValidate>
-      <div className="seg" role="group" aria-label={t("types.entryType")}>
-        {TYPES.map(({ value, key }) => (
-          <button key={value} type="button" aria-pressed={type === value} onClick={() => changeType(value)}>
-            {t(`types.${key}`)}
-          </button>
-        ))}
-        {/* moving money between accounts has its own form */}
-        {!editing && (
-          <button type="button" aria-pressed="false" onClick={() => navigate("/accounts/transfer", { state: { back: "/add" } })}>
+      {/* a saved entry keeps its kind: the tabs are only for adding (same as a transfer) */}
+      {!editing && (
+        <div className="seg" role="group" aria-label={t("types.entryType")}>
+          {TYPES.map(({ value, key }) => (
+            <button key={value} type="button" aria-pressed={type === value} onClick={() => changeType(value)}>
+              {t(`types.${key}`)}
+            </button>
+          ))}
+          {/* moving money between accounts has its own form */}
+          <button type="button" aria-pressed="false" onClick={() => navigate("/accounts/transfer", { replace: true, state: { back: "/add" } })}>
             {t("types.transfer")}
           </button>
-        )}
-      </div>
+        </div>
+      )}
+
+      {/* what this kind of entry does, like the line on the transfer form */}
+      <p className="muted">{t(type === "INCOME" ? "entry.incomeHint" : "entry.expenseHint")}</p>
 
       {errorList.length > 0 && (
         <Alert kind="error" onClose={clearErrors}>

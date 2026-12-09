@@ -136,6 +136,32 @@ def test_invite_is_emailed_when_email_is_set_up(client, monkeypatch):
     sent = []
     monkeypatch.setattr(mailer, "send_invite", lambda *args: sent.append(args) or True)
     code = _invite(client, role="MEMBER", email="friend@example.com").json()["code"]
-    assert sent == [("friend@example.com", "Paati", "Paati's book", "MEMBER", code)]
+    # no address known for the app: the code alone
+    assert sent == [("friend@example.com", "Paati", "Paati's book", "MEMBER", code, "")]
     _invite(client, role="MEMBER")  # a family code is not emailed to anyone
     assert len(sent) == 1
+
+
+def test_invite_email_links_to_the_app(client, monkeypatch):
+    from app import mailer
+    from app.config import settings
+
+    sent = []
+    monkeypatch.setattr(mailer, "send_invite", lambda *args: sent.append(args[-1]) or True)
+    origin = {"Origin": "http://localhost:5173"}
+    body = {"role": "MEMBER", "email": "friend@example.com"}
+
+    # on a developer's machine the address of the inviter's browser is used
+    code = client.post(f"/api/books/{client.book_id}/invites", json=body, headers=origin).json()["code"]
+    assert sent[-1] == f"http://localhost:5173/join/{code}"
+
+    # APP_URL, when set, is the address
+    monkeypatch.setattr(settings, "app_url", "https://voxpense.example.com")
+    code = client.post(f"/api/books/{client.book_id}/invites", json=body, headers=origin).json()["code"]
+    assert sent[-1] == f"https://voxpense.example.com/join/{code}"
+
+    # a public server never takes the address from the browser
+    monkeypatch.setattr(settings, "app_url", "")
+    monkeypatch.setattr(settings, "app_env", "production")
+    client.post(f"/api/books/{client.book_id}/invites", json=body, headers={"Origin": "https://evil.example.com"})
+    assert sent[-1] == ""

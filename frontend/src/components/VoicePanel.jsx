@@ -662,8 +662,15 @@ export default function VoicePanel({ onClose, onDataChanged }) {
 
     // Deferred so React's development double-mount doesn't greet twice.
     const greet = setTimeout(() => {
-      add({ from: "bot", kind: "info", text: t(session.can.write ? "voice.hello" : "voice.viewerHello") });
-      if (modeRef.current === "speech") say(t("voice.speakNow"));
+      // "Good morning, Saroja. What shall I note down?" — shown, and spoken before listening starts
+      const hour = new Date().getHours();
+      const greeting = t(hour < 12 ? "voice.goodMorning" : hour < 17 ? "voice.goodAfternoon" : "voice.goodEvening", {
+        name: (session.user?.name ?? "").trim().split(/\s+/)[0],
+      });
+      // someone who can only view the book is asked what they want to know instead
+      const welcome = `${greeting} ${t(session.can.write ? "voice.noteDown" : "voice.viewerAsk")}`;
+      add({ from: "bot", kind: "info", text: `${welcome} ${t(session.can.write ? "voice.hello" : "voice.viewerHello")}` });
+      if (modeRef.current === "speech") say(welcome);
       inputRef.current?.focus(); // Wispr Flow types into whatever box has focus
     }, 0);
     const silence = setTimeout(() => {
