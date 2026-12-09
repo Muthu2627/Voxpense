@@ -14,10 +14,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
+from ..deps import BookCtx, book_ctx
 from ..errors import ApiError
+from .. import loans as loan_math
 from ..ledger import (
     PERIODS,
     balances_paise,
+    card_due,
     recent,
     resolve_period,
     spend_by,
@@ -28,7 +31,14 @@ from ..models import Account, Transaction
 from ..schemas import BalanceRow, DateRange, SpendRow, SummaryOut, rupees
 from .transactions import _out as transaction_out
 
-router = APIRouter(prefix="/api", tags=["summary"])
+router = APIRouter(prefix="/api", tags=["summary"], dependencies=[Depends(book_ctx)])
+
+
+def _balance_row(account: Account, balance: int) -> BalanceRow:
+    due_date, overdue = card_due(account, balance)
+    return BalanceRow(
+        account_id=account.id, balance=rupees(balance), is_owed=account.is_owed, due_date=due_date, overdue=overdue
+    )
 
 
 @router.get("/summary", response_model=SummaryOut)
@@ -57,6 +67,7 @@ def get_summary(
         left=rupees(income - expense),
         by_category=[SpendRow(id=i, amount=rupees(p), share=s) for i, p, s in by_cat],
         by_account=[SpendRow(id=i, amount=rupees(p), share=s) for i, p, s in by_acc],
-        balances=[BalanceRow(account_id=a.id, balance=rupees(bal[a.id]), is_owed=a.is_owed) for a in accounts],
+        balances=[_balance_row(a, bal[a.id]) for a in accounts],
         recent=[transaction_out(t) for t in recent(db, 8)],
+        loans=loan_math.totals(db),
     )

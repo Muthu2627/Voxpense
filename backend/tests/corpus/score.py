@@ -61,12 +61,32 @@ def load(lang: str, variants: bool = True, holdout: bool = False) -> list[dict]:
 class Book:
     """A seeded in-memory book and a way to build the understander's Context."""
 
-    def __init__(self) -> None:
+    def __init__(self, book_id: int | None = None, user_id: int | None = None) -> None:
+        """Without arguments (the command line) it makes its own person and book;
+        a test passes the signed-in person's book."""
         from app import db as database
         from app.seed import reset_and_seed
 
         database.create_tables()
-        self.session = database.SessionLocal()
+        # Book data needs a book: a person "corpus" with one book, made once.
+        from sqlalchemy import select
+
+        from app import books as book_service
+        from app.models import BookMember, User
+
+        with database.SessionLocal() as plain:
+            user = None if book_id is None else plain.get(User, user_id)
+            if user is None:
+                user = plain.scalar(select(User).where(User.email == "corpus@example.com"))
+            if user is None:
+                user = User(email="corpus@example.com", name="Corpus")
+                plain.add(user)
+                plain.commit()
+                book_service.create_book(plain, user, "Corpus")
+            if book_id is None:
+                book_id = plain.scalar(select(BookMember.book_id).where(BookMember.user_id == user.id))
+            user_id = user.id
+        self.session = database.use_book(database.SessionLocal(), book_id, user_id)
         reset_and_seed(self.session)
         from app.models import Account, Category
 

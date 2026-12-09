@@ -13,6 +13,14 @@ services:
       GEMMA_MODEL: ${GEMMA_MODEL:-}
       APP_ENV: ${APP_ENV:-development}
       LOG_AI_TEXT: ${LOG_AI_TEXT:-false}
+      # Login codes by email. Empty: the code is shown on the login screen (see .env.example).
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      APP_URL: ${APP_URL:-}
+      SESSION_DAYS: ${SESSION_DAYS:-}
     volumes:
       # Keeps the SQLite file between restarts. `docker compose down -v` wipes it.
       - voxpense-data:/app/data

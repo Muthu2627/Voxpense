@@ -11,6 +11,36 @@ Status: every route the prototype needs is in. Gemini understanding (Muthu) plug
 
 ---
 
+## Signing in, books and sharing
+
+Every endpoint except `GET /api/health` and `/api/auth/request-otp|verify` needs a signed-in person, and every data endpoint (meta, accounts, transactions, summary, ai, ai-requests, stt, settings, admin/reset) works on **one book**.
+
+- **Session**: `POST /api/auth/verify` sets an httpOnly cookie (`vox_session`, 90 days, sliding). The browser sends it by itself; there is no token to store. Without it: `401 {"code": "auth_required"}`.
+- **Book**: send `X-Book-Id: <id>`. Without the header the person's first book is used. A book they are not in: `403 {"code": "not_member"}`.
+- **Roles** in a book: `OWNER` (everything), `MEMBER` (adds transactions; edits and deletes only the ones they added, else `403 not_your_entry`; no account changes), `VIEWER` (reads only; changes answer `403 forbidden`).
+
+| Endpoint | What it does |
+|---|---|
+| `POST /api/auth/request-otp {email}` | Makes a 6-digit code (10 minutes, 5 tries). `{delivery: "email" \| "screen", is_new, code?}`. `code` is only returned when the server has no email set up. `429 otp_wait` (30 s between codes for one email), `429 otp_limit` (ten codes an hour for one email; `minutes` says when to try again). |
+| `POST /api/auth/verify {email, code, name?, settings?}` | Signs in. The first time, `name` is required (`422 name_required`) and the person's first book is created. `400 otp_invalid` (with `tries_left`), `400 otp_expired`. Returns the `me` body. |
+| `GET /api/auth/me` | `{user: {id, email, name}, books: [{id, name, role, member_count, settings}], invites: [...], max_books: 3}` |
+| `PATCH /api/auth/me {name}` · `POST /api/auth/logout` | Rename yourself · sign out (204). |
+| `POST /api/books {name, settings?}` | New book with Cash + the categories. `409 book_limit` when already in 3 books (created or joined). Returns `me`. |
+| `PATCH /api/books/{id} {name}` · `DELETE /api/books/{id}` | Owner only. Deleting removes its data for everyone; `409 last_book` for your only book. Returns `me`. |
+| `GET /api/books/{id}/members` | `[{user_id, name, email, role, is_you}]` |
+| `PATCH /api/books/{id}/members/{user_id} {role}` | Owner only. `409 last_owner` if it would leave no owner. |
+| `DELETE /api/books/{id}/members/{user_id}` | An owner removes someone; your own id leaves the book. Returns `me`. |
+| `GET` / `POST /api/books/{id}/invites {role, email?}` | Owner only. With `email`: for that person, who accepts it in the app (and is emailed when email is set up). Without: a **family code** (8 letters, 7 days) several people can use. |
+| `DELETE /api/books/{id}/invites/{invite_id}` | Cancel an invitation (204). |
+| `GET /api/invites/{code}` | `{book_name, role, invited_by, already_member}` |
+| `POST /api/invites/accept {code, settings?}` | Join with a code. `404 invite_invalid`, `410 invite_expired`, `409 book_limit`, `409 already_member`. |
+| `POST /api/invites/{id}/accept` · `/decline` | Answer an invitation addressed to your email. |
+| `GET` / `PATCH /api/settings {lang?, auto_listen?, read_aloud?}` | Your own settings in the current book (any role). |
+
+Changes to existing shapes: `GET /api/meta` adds `book {id, name, role, member_count}`, `user {id, name}` and `settings`; a transaction adds `created_by: {id, name} | null`; `POST /api/admin/reset` now empties and fills **only the current book** and is owner only; `/api/ai` can answer `error_code` `read_only`, `owner_only` or `not_your_entry`.
+
+Category and account ids are no longer the same for everyone (each book has its own rows): always take ids from `GET /api/meta`.
+
 ## Conventions
 
 - Everything is JSON. Send `Content-Type: application/json` on POST and PUT.
@@ -155,11 +185,13 @@ The account object (same in every accounts response):
 | `name` | string | unique in the book, ignoring case; any language, stored as sent |
 | `type` | enum | `CASH`, `BANK`, `DEBIT_CARD`, `UPI`, `CREDIT_CARD`, `LOAN`, `INVESTMENT`, `OTHER` |
 | `opening` | number | rupees; negative for card/loan |
-| `balance` | number | rupees today = opening + income − expense |
+| `balance` | number | rupees today = opening + income − expense, plus transfers in − out and loan money (see Transfers, Loans) |
 | `is_owed` | bool | true for `CREDIT_CARD` and `LOAN`; show balance as "due" |
 | `is_default` | bool | exactly one account is true |
 | `bill_day`, `due_day` | int or null | 1–31, credit cards only |
 | `autopay` | bool | credit cards only |
+| `due_date` | date or null | credit card with a `due_day`: the next due date, or the one that passed when `overdue` |
+| `overdue` | bool | the due day has passed (until the next bill day), money is still owed and the card is not on auto-pay |
 | `keywords` | string[] | voice matching; ignore in UI |
 
 ### `GET /api/accounts`
@@ -422,6 +454,56 @@ DELETE /api/transactions/35?reason=undo   (the voice panel's "undo" within 10 se
 
 ---
 
+## Transfers (money moved between accounts)
+
+A transfer changes both balances and is neither spending nor income, so it is never in
+the totals of `/api/transactions` or `/api/summary`. The usual balance rules apply to both
+sides: the account the money leaves may not go below zero (`not_enough_balance`), and a
+credit card may not be paid more than is due (`more_than_due`). Roles as for entries.
+
+| Call | Notes |
+|---|---|
+| `GET /api/transfers?period=&from=&to=&account_id=` | `{range, count, items}`; `account_id` matches either side |
+| `GET /api/transfers/{id}` | one transfer |
+| `POST /api/transfers` | body `{amount, from_account_id, to_account_id, date, note?}`; 422 `same_account`, `unknown_account` |
+| `PUT /api/transfers/{id}` | same full body |
+| `DELETE /api/transfers/{id}` | 204 |
+
+Item: `{id, amount, from_account_id, to_account_id, date, note, created_at, created_by}`.
+
+---
+
+## Loans with people
+
+Money lent to a person or borrowed from one. The loan amount moves the balance of the
+chosen account when the loan starts (lent: out, borrowed: in) and is never spending or
+income. Interest is optional and simple: `rate` percent per `rate_period` (`MONTH` or
+`YEAR`) on the amount still owed. A month is a calendar month plus leftover days / 30; a
+year is days / 365. Example: ₹50,000 at 2% a month for 6 months is ₹6,000 interest.
+
+A repayment pays the interest due first, then the loan amount. Its interest part is also
+saved as a normal entry (income "Interest" when lent, expense "EMI & loan payments" when
+borrowed, note `Interest: <person>`), so the totals count only the interest. That entry
+cannot be edited or deleted directly (409 `loan_interest`); change the repayment.
+
+| Call | Notes |
+|---|---|
+| `GET /api/loans` | `{totals: {lent, borrowed, overdue_count, open_count}, items}`, open loans first |
+| `GET /api/loans/{id}` | the loan with `repayments` (newest first) |
+| `POST /api/loans` | body `{direction: "LENT"|"BORROWED", person, amount, account_id, date, due_date?, rate?, rate_period?, note?}`; 422 `future_date`, `due_before_start` |
+| `PUT /api/loans/{id}` | same body; 409 `loan_has_repayments` if the direction, amount, date or interest change once it has repayments |
+| `DELETE /api/loans/{id}` | removes its repayments and their interest entries too |
+| `GET /api/loans/{id}/split?amount=&date=&replacing=` | preview: `{amount, interest, principal, left_after, total_due}` |
+| `POST /api/loans/{id}/repayments` | body `{amount, account_id, date}`; returns the loan; 422 `more_than_outstanding` (`total_due`), `date_too_early` |
+| `PUT` / `DELETE /api/loans/{id}/repayments/{rid}` | the latest repayment only (409 `not_latest`); returns the loan |
+
+Each loan carries where it stands today: `principal_left`, `interest_due`, `total_due`,
+`interest_total`, `repaid`, `closed` (fully repaid), `overdue` (the due date has passed and
+something is still owed) and `days_overdue`. `GET /api/summary` returns the same `loans`
+totals for the Home screen.
+
+---
+
 ## Summary (Home screen)
 
 ### `GET /api/summary` — one call for the whole Home screen
@@ -469,7 +551,8 @@ GET /api/summary?period=month
 | `income`, `left` | the two smaller numbers; `left` = income − expense and can be negative |
 | `by_category` | the **Spending by category** table: `id` is a `category_id`, `amount` in rupees, `share` is percent of `expense` (draw the small bar from it). Only categories with spending, biggest first. The total row is `expense`. |
 | `by_account` | the **Spending by account** table, same shape with `account_id`s. |
-| `balances` | every account's balance **today**, not limited to the period. `is_owed` true → show as "₹8,000 due". |
+| `balances` | every account's balance **today**, not limited to the period. `is_owed` true → show as "₹8,000 due". Cards also carry `due_date` and `overdue`. |
+| `loans` | loans with people, today: `{lent, borrowed, overdue_count, open_count}` (amounts still owed, with interest). |
 | `recent` | the 8 newest entries across all time, same shape as `/api/transactions` items. |
 
 Notes

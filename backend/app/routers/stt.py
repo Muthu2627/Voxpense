@@ -22,9 +22,10 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..db import get_db
+from ..deps import book_ctx
 from ..errors import ApiError
 
-router = APIRouter(prefix="/api", tags=["ai"])
+router = APIRouter(prefix="/api", tags=["ai"], dependencies=[Depends(book_ctx)])
 log = logging.getLogger("voxpense.ai")
 
 MAX_BYTES = 2_000_000  # about a minute of 16 kHz mono 16-bit audio

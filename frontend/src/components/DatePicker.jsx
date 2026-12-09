@@ -9,7 +9,9 @@ import Calendar from "./Calendar.jsx";
 // Custom date picker. Replaces the browser's <input type="date">.
 // value and max are "YYYY-MM-DD"; days after max can't be chosen.
 // Escape closes the calendar.
-export default function DatePicker({ id, labelId, value, onChange, max }) {
+// An optional date (a loan's due date): pass `placeholder`, shown while value is "",
+// and `onClear`, which adds a "No date" button to the calendar.
+export default function DatePicker({ id, labelId, value, onChange, max, placeholder, onClear }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const wrapRef = useRef(null);
@@ -52,7 +54,7 @@ export default function DatePicker({ id, labelId, value, onChange, max }) {
           <CalendarIcon />
         </span>
         <span id={`${id}-value`} className="dropdown-value">
-          {value === today ? t("calendar.todayDate", { date: formatDate(value) }) : formatDate(value)}
+          {!value ? placeholder : value === today ? t("calendar.todayDate", { date: formatDate(value) }) : formatDate(value)}
         </span>
         <span className="dropdown-arrow">
           <ChevronDownIcon />
@@ -62,15 +64,27 @@ export default function DatePicker({ id, labelId, value, onChange, max }) {
       {open && (
         <Calendar
           label={t("calendar.chooseDate")}
-          initial={value}
+          initial={value || today}
           max={max}
           onPick={choose}
           dayClass={(iso) => (iso === value ? "selected" : "")}
           isPressed={(iso) => iso === value}
         >
-          {value !== today && (
+          {value !== today && (!max || today <= max) && (
             <button type="button" className="cal-today" onClick={() => choose(today)}>
               {t("calendar.today")}
+            </button>
+          )}
+          {onClear && value && (
+            <button
+              type="button"
+              className="cal-today"
+              onClick={() => {
+                onClear();
+                closeAndReturn();
+              }}
+            >
+              {t("calendar.noDate")}
             </button>
           )}
         </Calendar>

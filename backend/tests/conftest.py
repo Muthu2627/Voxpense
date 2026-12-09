@@ -1,27 +1,72 @@
-"""Shared test setup: an in-memory SQLite database, seeded, behind a TestClient.
+"""Shared test setup: an in-memory SQLite database behind a TestClient, with one
+person signed in and the sample book loaded into their book.
 
-The environment variable must be set before `app` is imported, because
-app/db.py builds the engine at import time.
+The environment variables must be set before `app` is imported, because
+app/db.py builds the engine at import time. No SMTP settings are set, so login
+codes come back in the API response (as on a fresh copy with no keys).
 """
 
 import os
 
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 os.environ.pop("GEMINI_API_KEY", None)
+for _name in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "OTP_ON_SCREEN"):
+    os.environ.pop(_name, None)
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
+from app import auth as auth_service  # noqa: E402
 from app import db as database  # noqa: E402
 from app.main import app  # noqa: E402
-from app.seed import reset_and_seed  # noqa: E402
+
+OWNER_EMAIL = "paati@example.com"
+
+
+def sign_in(client: TestClient, email: str, name: str | None = None) -> dict:
+    """Sign `client` in as `email` through the real endpoints (creating the account the
+    first time). Returns the /me body. The cookie stays in the client."""
+    auth_service.RESEND_SECONDS = 0  # tests ask for codes back to back
+    auth_service.CODES_PER_HOUR = 10_000
+    asked = client.post("/api/auth/request-otp", json={"email": email})
+    assert asked.status_code == 200, asked.text
+    body = {"email": email, "code": asked.json()["code"]}
+    if asked.json()["is_new"]:
+        body["name"] = name or email.split("@")[0].title()
+    done = client.post("/api/auth/verify", json=body)
+    assert done.status_code == 200, done.text
+    return done.json()
 
 
 @pytest.fixture()
 def client():
-    # `with` runs the lifespan: create tables + the Cash/categories baseline.
+    # `with` runs the lifespan, which creates the tables.
     with TestClient(app) as c:
-        # Startup never loads sample entries, so give every test the sample book explicitly.
-        with database.SessionLocal() as session:
-            reset_and_seed(session)
+        # A clean database for every test, so ids start at 1 again.
+        database.Base.metadata.drop_all(bind=database.engine)
+        database.Base.metadata.create_all(bind=database.engine)
+        me = sign_in(c, OWNER_EMAIL, "Paati")
+        c.book_id = me["books"][0]["id"]
+        c.user_id = me["user"]["id"]
+        # A new book has only Cash and the categories; give every test the sample book.
+        assert c.post("/api/admin/reset").status_code == 200
+        yield c
+
+
+@pytest.fixture()
+def book_session(client):
+    """A database session pointed at the signed-in person's book, for tests that look
+    at rows directly."""
+    with database.SessionLocal() as session:
+        database.use_book(session, client.book_id, client.user_id)
+        yield session
+
+
+@pytest.fixture()
+def other(client):
+    """A second person, signed in with their own client and their own (empty) book."""
+    with TestClient(app) as c:
+        me = sign_in(c, "maran@example.com", "Maran")
+        c.book_id = me["books"][0]["id"]
+        c.user_id = me["user"]["id"]
         yield c

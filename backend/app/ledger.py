@@ -6,10 +6,14 @@ spoken answer and the Home screen always agree with the saved entries.
 
 from __future__ import annotations
 
+import calendar
+from datetime import date, timedelta
+
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
-from .models import Account, EntryKind, Transaction
+from .errors import ApiError
+from .models import Account, AccountType, EntryKind, Loan, LoanDirection, LoanRepayment, Transaction, Transfer
 from .schemas import AccountOut, rupees
 
 # +amount for income, -amount for expense: the signed movement of one entry.
@@ -20,16 +24,83 @@ SIGNED_AMOUNT = case(
 
 
 def balances_paise(db: Session) -> dict[int, int]:
-    """Balance today for every account: opening + income - expense, in paise."""
-    movement = dict(
-        db.execute(
-            select(Transaction.account_id, func.coalesce(func.sum(SIGNED_AMOUNT), 0)).group_by(
-                Transaction.account_id
-            )
-        ).all()
+    """Balance today for every account, in paise:
+
+        opening + income - expense
+        + transfers in - transfers out
+        - money lent + money borrowed            (when a loan starts)
+        + lent money that came back - borrowed money given back   (loan amount only)
+
+    The interest part of a repayment is a normal income / expense entry, so it is
+    already in the first line.
+    """
+    movement: dict[int, int] = {}
+
+    def add(rows, sign=1) -> None:
+        for account_id, total in rows:
+            movement[account_id] = movement.get(account_id, 0) + sign * int(total or 0)
+
+    add(db.execute(select(Transaction.account_id, func.sum(SIGNED_AMOUNT)).group_by(Transaction.account_id)).all())
+    add(db.execute(select(Transfer.to_account_id, func.sum(Transfer.amount_paise)).group_by(Transfer.to_account_id)).all())
+    add(
+        db.execute(select(Transfer.from_account_id, func.sum(Transfer.amount_paise)).group_by(Transfer.from_account_id)).all(),
+        -1,
     )
+    lent = case((Loan.direction == LoanDirection.LENT, -Loan.principal_paise), else_=Loan.principal_paise)
+    add(db.execute(select(Loan.account_id, func.sum(lent)).group_by(Loan.account_id)).all())
+    # Loan.direction is selected (not only used in a CASE) so the book filter covers both tables.
+    for account_id, direction, total in db.execute(
+        select(LoanRepayment.account_id, Loan.direction, func.sum(LoanRepayment.principal_paise))
+        .join(Loan, Loan.id == LoanRepayment.loan_id)
+        .group_by(LoanRepayment.account_id, Loan.direction)
+    ).all():
+        add([(account_id, total)], 1 if direction == LoanDirection.LENT else -1)
     accounts = db.scalars(select(Account)).all()
     return {a.id: a.opening_paise + movement.get(a.id, 0) for a in accounts}
+
+
+def check_changes(
+    db: Session,
+    changes: list[tuple[int, int]],
+    undo: list[tuple[int, int]] | tuple = (),
+    field: str = "amount",
+) -> None:
+    """Refuse money movements that break an account's balance. Used by transfers and loans.
+
+    `changes`: (account_id, signed paise) about to be saved. `undo`: the movements of the
+    saved row being edited, which stop counting. Same rules as balance_problem: a normal
+    account may not go below zero, a credit card may not be paid more than is due.
+    """
+    saved = balances_paise(db)
+    net: dict[int, int] = {}
+    for account_id, delta in changes:
+        net[account_id] = net.get(account_id, 0) + delta
+    before = dict(saved)
+    for account_id, delta in undo:
+        if account_id in before:
+            before[account_id] -= delta
+    for account_id, delta in net.items():
+        account = db.get(Account, account_id)
+        if account is None:
+            continue
+        after = before[account_id] + delta
+        # only refuse when this makes it worse than what is saved now
+        if not account.is_owed and after < 0 and after < saved[account_id]:
+            have = before[account_id]
+            raise ApiError(
+                422,
+                f"{account.name} has only ₹{rupees(max(have, 0)):,.0f}. This would take it below zero; "
+                "choose another account or change the amount.",
+                "not_enough_balance", field=field, balance=rupees(have), account_id=account.id,
+            )
+        if account.is_owed and after > 0 and after > saved[account_id]:
+            have = before[account_id]
+            raise ApiError(
+                422,
+                f"Only ₹{rupees(-min(have, 0)):,.0f} is due on {account.name}. This would take it above zero; "
+                "change the amount or the account.",
+                "more_than_due", field=field, balance=rupees(have), account_id=account.id,
+            )
 
 
 def balance_problem(
@@ -67,8 +138,45 @@ def balance_problem(
     return None
 
 
+def card_due(account: Account, balance_paise: int, today: date | None = None) -> tuple[date | None, bool]:
+    """(due date to show, overdue?) for a credit card with a due day.
+
+    The card's bill comes on `bill_day` and is to be paid by `due_day`. From the day
+    after the due day until the next bill (ten days when no bill day is set), money
+    still owed on a card that is not on auto-pay is overdue, and the date shown is the
+    one that passed. Otherwise the date is the next due day. A day past the month's end
+    (31 in a 30-day month) means the last day.
+    """
+    if account.type != AccountType.CREDIT_CARD or not account.due_day:
+        return None, False
+    today = today or date.today()
+
+    def on(year: int, month: int, day: int) -> date:
+        return date(year, month, min(day, calendar.monthrange(year, month)[1]))
+
+    def shift(d: date, months: int) -> tuple[int, int]:
+        m = d.year * 12 + d.month - 1 + months
+        return m // 12, m % 12 + 1
+
+    this = on(today.year, today.month, account.due_day)
+    if this >= today:
+        last, upcoming = on(*shift(today, -1), account.due_day), this
+    else:
+        last, upcoming = this, on(*shift(today, 1), account.due_day)
+    if account.bill_day:
+        next_bill = on(last.year, last.month, account.bill_day)
+        if next_bill <= last:
+            next_bill = on(*shift(last, 1), account.bill_day)
+    else:
+        next_bill = last + timedelta(days=11)
+    if balance_paise < 0 and not account.autopay and last < today < next_bill:
+        return last, True
+    return upcoming, False
+
+
 def account_out(account: Account, balance_paise: int) -> AccountOut:
     """Build the API shape for one account, converting paise to rupees."""
+    due_date, overdue = card_due(account, balance_paise)
     return AccountOut(
         id=account.id,
         name=account.name,
@@ -80,6 +188,8 @@ def account_out(account: Account, balance_paise: int) -> AccountOut:
         bill_day=account.bill_day,
         due_day=account.due_day,
         autopay=account.autopay,
+        due_date=due_date,
+        overdue=overdue,
         keywords=list(account.keywords or []),
     )
 
@@ -92,7 +202,6 @@ def accounts_with_balances(db: Session) -> list[AccountOut]:
 
 # --- periods -----------------------------------------------------------------
 
-from datetime import date, timedelta  # noqa: E402
 
 PERIODS = ("today", "yesterday", "week", "prevWeek", "month", "lastMonth", "all", "custom")
 

@@ -32,31 +32,37 @@ def test_label_rules():
     assert category_label(C("Food & dining", "food_dining"), "hi") == "Food & dining"  # no Hindi yet
 
 
-def test_old_database_gets_the_key_column_and_values(tmp_path, monkeypatch):
+def test_database_from_before_books_is_started_clean(tmp_path, monkeypatch):
+    """Tables from before logins have no `book_id`. Their data is not carried over:
+    they are dropped and created again, empty, with the per-book columns."""
+    from sqlalchemy import inspect
+
     url = f"sqlite:///{tmp_path / 'old.db'}"
     old = create_engine(url)
-    with old.begin() as conn:  # the categories table as it was before keys
+    with old.begin() as conn:
+        conn.execute(text("CREATE TABLE accounts (id INTEGER PRIMARY KEY, name VARCHAR(60) NOT NULL)"))
         conn.execute(text("CREATE TABLE categories (id INTEGER PRIMARY KEY, kind VARCHAR(20) NOT NULL, "
                           "name VARCHAR(60) NOT NULL, color VARCHAR(20) NOT NULL, keywords JSON NOT NULL, "
                           "sort_order INTEGER NOT NULL)"))
-        conn.execute(text("INSERT INTO categories VALUES (1, 'EXPENSE', 'Food & dining', '--c2', '[]', 0), "
-                          "(2, 'EXPENSE', 'Kids tuition', '--c1', '[]', 1)"))
+        conn.execute(text("INSERT INTO accounts VALUES (1, 'Cash')"))
+        conn.execute(text("INSERT INTO categories VALUES (1, 'EXPENSE', 'Food & dining', '--c2', '[]', 0)"))
     old.dispose()
 
     engine = database.make_engine(url)
     monkeypatch.setattr(database, "engine", engine)
     database.create_tables()
-    from sqlalchemy.orm import Session
-
-    with Session(engine) as session:
-        ensure_baseline(session)
-        keys = {c.name: c.key for c in session.query(Category).all()}
-    assert keys == {"Food & dining": "food_dining", "Kids tuition": None}
+    inspector = inspect(engine)
+    for table in ("accounts", "categories", "transactions", "ai_requests"):
+        assert "book_id" in {c["name"] for c in inspector.get_columns(table)}
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM accounts")).scalar() == 0
+        assert conn.execute(text("SELECT count(*) FROM categories")).scalar() == 0
+    assert {"users", "books", "book_members", "sessions", "otp_codes", "invites"} <= set(inspector.get_table_names())
 
 
 def test_indexes_are_created_on_an_upgraded_database(monkeypatch):
     """A database that already had its tables (so create_all skips them) still gets
-    the indexes declared in models.py, e.g. the unique index on categories.key."""
+    the indexes declared in models.py, e.g. the unique index on a book's category keys."""
     from sqlalchemy import inspect
 
     from app.db import Base, make_engine
@@ -64,10 +70,11 @@ def test_indexes_are_created_on_an_upgraded_database(monkeypatch):
     engine = make_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
     with engine.begin() as conn:
-        conn.execute(text("DROP INDEX ux_categories_key"))
-    assert "ux_categories_key" not in {i["name"] for i in inspect(engine).get_indexes("categories")}
+        conn.execute(text("DROP INDEX ux_categories_book_key"))
+    assert "ux_categories_book_key" not in {i["name"] for i in inspect(engine).get_indexes("categories")}
 
     monkeypatch.setattr(database, "engine", engine)
     database.create_tables()
     names = {i["name"]: i for i in inspect(engine).get_indexes("categories")}
-    assert "ux_categories_key" in names and names["ux_categories_key"]["unique"]
+    assert "ux_categories_book_key" in names and names["ux_categories_book_key"]["unique"]
+    assert names["ux_categories_book_key"]["column_names"] == ["book_id", "key"]

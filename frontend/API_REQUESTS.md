@@ -93,6 +93,17 @@ The History screen asks for `limit=500` and, when `count` is larger, says "Showi
 - **Period names:** the app's "Previous month" is sent as `period=lastMonth`.
 - **Money owed:** the account form always sends `opening` as a positive number and shows `is_owed` balances as "₹8,000 due".
 - **One default account:** the account form disables the "Use as default account" box on the current default (the server answers `409 default_required` otherwise) and explains that another account has to be made the default.
-- **Credit card fields:** `bill_day`, `due_day` and `autopay` are shown as "Coming soon" but sent back unchanged on `PUT`, so editing a card doesn't clear them.
+- **Credit card fields:** `bill_day`, `due_day` and `autopay` are edited in the account form. The server returns `due_date` and `overdue` for a card (also in the summary's `balances`), shown as "Due on …" and an Overdue badge.
 - **Names:** accounts and categories are shown by `name` exactly as stored; the account form sends `name` (the server's `duplicate_name` now names `field: "name"`).
 - **Errors:** `duplicate_name`, `default_required`, `account_in_use` (with `entry_count`), `last_account`, `not_found`, `reset_disabled` and field errors (`field`) have their own messages in English and Tamil; anything else shows a general "Couldn't save…" message.
+
+---
+
+## Login, books and sharing (added with the frontend, on `feature/accounts-books-sharing`)
+
+Built together with the server on this branch, so nothing is outstanding. The contract is in `docs/API.md` under "Signing in, books and sharing". What the frontend relies on:
+
+- the session cookie (no token in the page), and `401 auth_required` to show the login screen;
+- `X-Book-Id` on every data call, sent from `src/api/index.js`;
+- `created_by` on transactions for "added by", and `book.role` in `/api/meta` and `/api/auth/me` for hiding what a role cannot do (the server enforces the same rules);
+- `GET/PATCH /api/settings` for language, auto-listen and read-aloud per person per book.

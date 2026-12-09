@@ -5,11 +5,14 @@ import { getMeta, getSummary } from "../api/index.js";
 import VoiceIcon from "../assets/svgs/voice.svg?react";
 import Alert from "../components/Alert.jsx";
 import EntryRow from "../components/EntryRow.jsx";
+import MaybeLink from "../components/MaybeLink.jsx";
 import PageLoader from "../components/PageLoader.jsx";
 import SpendTable from "../components/SpendTable.jsx";
+import { useSession } from "../session/SessionContext.jsx";
 import { accountName, accountTypeName } from "../utils/accounts.js";
 import { categoryName } from "../utils/categories.js";
 import { formatRange } from "../utils/date.js";
+import { CardDue } from "./Accounts.jsx";
 import { useVoice } from "../voice/VoiceContext.jsx";
 import { accountIcon, categoryIcon } from "../utils/icons.js";
 import { formatINR } from "../utils/money.js";
@@ -20,26 +23,29 @@ const RECENT_COUNT = 8;
 
 // One account and its balance today; cards and loans show what is owed.
 //   balance  { account_id, balance, is_owed } from the summary
-function BalanceRow({ account, balance: { balance, is_owed: owed } }) {
+function BalanceRow({ account, balance: { balance, is_owed: owed, due_date: dueDate, overdue } }) {
   const { t } = useTranslation();
+  const { can } = useSession();
   const { Icon, color } = accountIcon(account);
   const due = Math.max(0, -balance);
   return (
     <li>
-      <Link to={`/accounts/${account.id}/edit`} className="acc-row">
+      {/* only an Owner edits accounts; everyone else just sees the balance */}
+      <MaybeLink to={can.manage ? `/accounts/${account.id}/edit` : null} className="acc-row">
         <span className="opt-ico big" style={{ "--ico": color }}>
           <Icon />
         </span>
         <span className="acc-text">
           <span className="acc-name">{accountName(account)}</span>
           <span className="acc-type">{accountTypeName(account.type)}</span>
+          <CardDue owed={balance < 0} dueDate={dueDate} overdue={overdue} autopay={account.autopay} />
         </span>
         {owed ? (
           <span className={due > 0 ? "acc-amount owed" : "acc-amount"}>{t("accounts.due", { amount: formatINR(due) })}</span>
         ) : (
           <span className={balance < 0 ? "acc-amount owed" : "acc-amount"}>{formatINR(balance)}</span>
         )}
-      </Link>
+      </MaybeLink>
     </li>
   );
 }
@@ -47,6 +53,7 @@ function BalanceRow({ account, balance: { balance, is_owed: owed } }) {
 export default function Home() {
   const { t } = useTranslation();
   const { openVoice } = useVoice();
+  const { can } = useSession();
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const period = HOME_PERIODS.includes(params.get("period")) ? params.get("period") : DEFAULT_PERIOD;
@@ -99,7 +106,7 @@ export default function Home() {
   }
 
   const periodName = t(`periods.${period}`);
-  const { range, income, expense, left, balances, recent } = summary;
+  const { range, income, expense, left, balances, recent, loans } = summary;
 
   // rows for the two tables; `share` is the server's percent of `expense`
   const categoryRows = summary.by_category.map(({ id, amount, share }) => {
@@ -188,7 +195,7 @@ export default function Home() {
               {t("home.balances")} <small>{t("home.asOfToday")}</small>
             </h2>
             <Link to="/accounts" className="link">
-              {t("home.manage")}
+              {can.manage ? t("home.manage") : t("home.seeAll")}
             </Link>
           </div>
           {balances.length === 0 && <p className="empty">{t("accounts.none")}</p>}
@@ -198,6 +205,23 @@ export default function Home() {
               return account && <BalanceRow key={balance.account_id} account={account} balance={balance} />;
             })}
           </ul>
+          {/* loans with people: only once there is one */}
+          {loans?.open_count > 0 && (
+            <Link to="/accounts/loans" className="loans-line">
+              <span>
+                {t("home.loans")}
+                {loans.overdue_count > 0 && (
+                  <span className="badge badge-overdue">{t("accounts.overdueCount", { count: loans.overdue_count })}</span>
+                )}
+              </span>
+              <span>
+                {t("home.toGet")} <strong className="pos">{formatINR(loans.lent)}</strong>
+              </span>
+              <span>
+                {t("home.toGive")} <strong className="neg">{formatINR(loans.borrowed)}</strong>
+              </span>
+            </Link>
+          )}
         </section>
 
         <section className="section" aria-labelledby="recent-title">

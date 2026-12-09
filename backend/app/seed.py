@@ -1,15 +1,15 @@
-"""Sample data for one default book, copied from docs/voxpense-prototype.html.
+"""The starting point of a book, and the sample data, copied from docs/voxpense-prototype.html.
+
+Every function here works on ONE book: the one its session is pointed at
+(db.use_book / deps.book_ctx). Queries and deletes only touch that book.
 
 Dates are relative to *today*, so Home always shows a live-looking fortnight
-no matter when the judges run `docker compose up`. The pension lands on the
-1st of the current month.
+no matter when the app is started. The pension lands on the 1st of the month.
 
-ensure_baseline() -> runs at every startup: makes sure the book has at least
-                     one account (Cash, the default) and the standard categories.
-                     Does nothing if they exist. Never adds entries.
-reset_and_seed()  -> the ONLY way sample data gets in: wipes all four tables and
-                     loads the sample book (POST /api/admin/reset, Settings ›
-                     "Load sample data").
+ensure_baseline() -> when a book is created: a Cash account (the default) and the
+                     standard categories. Does nothing if they exist. Never adds entries.
+reset_and_seed()  -> the ONLY way sample data gets in: empties the book and loads
+                     the sample book into it (POST /api/admin/reset, "Load sample data").
 """
 
 from __future__ import annotations
@@ -27,7 +27,10 @@ from .models import (
     Category,
     EntryKind,
     EntrySource,
+    Loan,
+    LoanRepayment,
     Transaction,
+    Transfer,
 )
 
 # --- accounts ----------------------------------------------------------------
@@ -166,7 +169,7 @@ EXPENSES: list[tuple[int, str, int, str, str, EntrySource]] = [
 
 
 def seed(db: Session, today: date | None = None) -> None:
-    """Insert accounts, categories and entries. Assumes the tables are empty."""
+    """Insert accounts, categories and entries into the session's book, which must be empty."""
     today = today or date.today()
 
     accounts = {key: Account(**row) for key, row in ACCOUNTS.items()}
@@ -203,10 +206,10 @@ def seed(db: Session, today: date | None = None) -> None:
 
 
 def ensure_baseline(db: Session) -> bool:
-    """Guarantee the minimum the app needs to take an entry: a Cash account
+    """Give the session's book the minimum it needs to take an entry: a Cash account
     (marked default) and the standard categories. Entries are never added here.
 
-    Returns True if anything was inserted. Safe to call on every startup.
+    Returns True if anything was inserted. Does nothing for a book that has them.
     """
     inserted = False
     if db.scalar(select(Account.id).limit(1)) is None:
@@ -216,27 +219,24 @@ def ensure_baseline(db: Session) -> bool:
     if db.scalar(select(Category.id).limit(1)) is None:
         db.add_all(Category(sort_order=i, **row) for i, row in enumerate(CATEGORIES.values()))
         inserted = True
-    else:
-        # A database from before category keys: give the app's own categories their key.
-        system = {row["name"].lower(): row["key"] for row in CATEGORIES.values()}
-        used = set(db.scalars(select(Category.key).where(Category.key.is_not(None))).all())
-        for cat in db.scalars(select(Category).where(Category.key.is_(None))).all():
-            key = system.get(cat.name.lower())
-            if key and key not in used:
-                cat.key = key
-                used.add(key)
-                inserted = True
     if inserted:
         db.commit()
     return inserted
 
 
-
-def reset_and_seed(db: Session) -> None:
-    """Delete everything (children first, for the foreign keys) and seed again."""
+def clear_book(db: Session) -> None:
+    """Delete everything in the session's book (children first, for the foreign keys)."""
+    db.execute(delete(LoanRepayment))
+    db.execute(delete(Loan))
+    db.execute(delete(Transfer))
     db.execute(delete(Transaction))
     db.execute(delete(AiRequest))
     db.execute(delete(Account))
     db.execute(delete(Category))
+
+
+def reset_and_seed(db: Session) -> None:
+    """Empty the session's book and load the sample book into it."""
+    clear_book(db)
     db.commit()
     seed(db)

@@ -10,6 +10,7 @@ import PageLoader from "../components/PageLoader.jsx";
 import Required from "../components/Required.jsx";
 import useAutoClear from "../hooks/useAutoClear.js";
 import { accountLabel } from "../utils/accounts.js";
+import { useSession } from "../session/SessionContext.jsx";
 import { errorMessage } from "../utils/errors.js";
 import { categoryName } from "../utils/categories.js";
 import { todayISO } from "../utils/date.js";
@@ -38,6 +39,7 @@ export default function EntryForm() {
   const navigate = useNavigate();
   const location = useLocation();
   const { t } = useTranslation();
+  const { can } = useSession();
   const back = location.state?.back ?? "/entries";
 
   const [meta, setMeta] = useState(null); // { accounts, categories } once loaded
@@ -261,6 +263,18 @@ export default function EntryForm() {
     );
   }
 
+  // Reached by its address by someone whose role does not allow it.
+  if (editing ? entry && !can.edit(entry) : !can.write) {
+    return (
+      <div className="page">
+        <p className="callout">{t(editing ? "entry.notYours" : "entry.viewOnly")}</p>
+        <Link to={back} className="btn btn-ghost">
+          {t("entry.backToEntries")}
+        </Link>
+      </div>
+    );
+  }
+
   // A book started empty has nothing to pick from yet.
   if (!editing && meta.accounts.length === 0) {
     return (
@@ -286,6 +300,12 @@ export default function EntryForm() {
             {t(`types.${key}`)}
           </button>
         ))}
+        {/* moving money between accounts has its own form */}
+        {!editing && (
+          <button type="button" aria-pressed="false" onClick={() => navigate("/accounts/transfer", { state: { back: "/add" } })}>
+            {t("types.transfer")}
+          </button>
+        )}
       </div>
 
       {errorList.length > 0 && (

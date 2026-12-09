@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session
 from ..ai import templates as tpl
 from ..ai.engine import AccountRef, CategoryRef, Context, ToolCall, get_understander
 from ..db import get_db
+from ..deps import BookCtx, book_ctx
 from ..i18n import CATEGORY_NAMES, category_label
 from ..ledger import (
     _conditions,
@@ -41,10 +42,10 @@ from ..ledger import (
     totals_paise,
     with_shares,
 )
-from ..models import Account, AccountType, AiRequest, Category, EntryKind, RequestMode, RequestOutcome, Transaction
+from ..models import Account, AccountType, AiRequest, Category, EntryKind, RequestMode, RequestOutcome, Role, Transaction
 from ..schemas import AiIn, AiOut, Answer, Card, DateRange, EntryRow, NewAccount, Option, SpendRow, paise, rupees
 
-router = APIRouter(prefix="/api", tags=["ai"])
+router = APIRouter(prefix="/api", tags=["ai"], dependencies=[Depends(book_ctx)])
 
 UNUSUAL_FACTOR = 10  # amount > 10x the category's median -> extra "Is that right?"
 _TAMIL = re.compile(r"[஀-௿]")
@@ -503,6 +504,11 @@ def _confirm_change(db: Session, req: AiRequest, row: Transaction, op: str, new:
                     engine: str) -> AiOut:
     old = _card_of(row)
     req.action = op
+    # A Member changes only what they added; an Owner anything. (The save itself is
+    # checked again by PUT / DELETE /api/transactions.)
+    if db.info.get("role") not in (None, Role.OWNER) and row.created_by != db.info.get("user_id"):
+        return AiOut(action="error", request_id=req.id, engine=engine, error_code="not_your_entry",
+                     speak_text=tpl.t("not_your_entry", ctx.lang))
     if op == "delete":
         speak = tpl.t("confirm_delete", ctx.lang, old=_describe(db, old, ctx))
         card = old
@@ -616,7 +622,8 @@ def _entries(db: Session, req: AiRequest, args: dict, ctx: Context, engine: str)
     req.outcome = RequestOutcome.ANSWERED
     rng = DateRange(from_=start, to=end) if start else None
     as_rows = [EntryRow(id=r.id, type=r.type, amount=rupees(r.amount_paise), account_id=r.account_id,
-                        category_id=r.category_id, date=r.date, note=r.note or "") for r in rows]
+                        category_id=r.category_id, date=r.date, note=r.note or "",
+                        created_by=r.creator.name if r.creator else None) for r in rows]
     if not rows:
         speak = tpl.t("answer_no_entries", lang, period=period_name)
         answer = Answer(metric="entries", period=period, range=rng, amount=0, count=0)
@@ -671,7 +678,7 @@ def _chat(req: AiRequest, topic: str, body: AiIn, ctx: Context, engine: str, ite
 
 
 @router.post("/ai", response_model=AiOut)
-def understand(body: AiIn, db: Session = Depends(get_db)) -> AiOut:
+def understand(body: AiIn, db: Session = Depends(get_db), who: BookCtx = Depends(book_ctx)) -> AiOut:
     started = time.perf_counter()
     today = date.today()
     understander = get_understander()
@@ -690,6 +697,16 @@ def understand(body: AiIn, db: Session = Depends(get_db)) -> AiOut:
             req.ended_well()
         _finish(db, req, started)
         return out
+
+    def refused(code: str, words: str) -> AiOut:
+        req.action = req.action or "unknown"
+        return done(AiOut(action="error", request_id=req.id, engine=engine, error_code=code,
+                          speak_text=tpl.t(words, body.lang)))
+
+    # A Viewer has nothing to fill in or confirm: every card, pick and change is refused.
+    in_progress = body.pending is not None or bool(items) or body.new_account is not None or body.op in ("edit", "delete")
+    if not who.can_write and (body.pick is not None or in_progress):
+        return refused("read_only", "read_only")
 
     if body.pick is not None:
         # A tapped option button: no AI call, the id is merged (and checked) like any other.
@@ -716,6 +733,15 @@ def understand(body: AiIn, db: Session = Depends(get_db)) -> AiOut:
     # With a key, Gemini may have been skipped for Gemma or the parser: log the one that answered.
     engine = understander.name
     req.engine = engine
+
+    # Roles: a Viewer only asks questions; only an Owner adds accounts.
+    tool = call.tool if call is not None else None
+    if not who.can_write and tool in ("create_transaction", "create_many", "change_transaction", "create_account"):
+        return refused("read_only", "read_only")
+    if not who.can_write and tool == "control" and call.args.get("intent") == "undo":
+        return refused("read_only", "read_only")
+    if not who.is_owner and (tool == "create_account" or body.new_account is not None):
+        return refused("owner_only", "owner_only_account")
 
     # An account being added: the name, type or starting balance, or a yes / no.
     if body.new_account is not None and not (call is not None and call.tool in ("control", "chat")):

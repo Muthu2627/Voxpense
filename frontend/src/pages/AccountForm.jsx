@@ -7,6 +7,7 @@ import ConfirmDialog from "../components/ConfirmDialog.jsx";
 import Dropdown from "../components/Dropdown.jsx";
 import PageLoader from "../components/PageLoader.jsx";
 import Required from "../components/Required.jsx";
+import { useSession } from "../session/SessionContext.jsx";
 import { ACCOUNT_TYPES, accountName, accountTypeName, isOwedType } from "../utils/accounts.js";
 import { errorMessage } from "../utils/errors.js";
 import { accountIcon } from "../utils/icons.js";
@@ -19,6 +20,7 @@ export default function AccountForm() {
   const accountId = Number(id);
   const navigate = useNavigate();
   const { t } = useTranslation();
+  const { can } = useSession();
 
   // Loan and Investment are listed but can't be chosen yet.
   const typeOptions = ACCOUNT_TYPES.map((type) => ({
@@ -36,6 +38,10 @@ export default function AccountForm() {
   const [type, setType] = useState("");
   const [amount, setAmount] = useState(""); // balance, or amount owed for a credit card
   const [isDefault, setIsDefault] = useState(false);
+  // credit card only: day of the month the bill comes and the day it must be paid by
+  const [billDay, setBillDay] = useState("");
+  const [dueDay, setDueDay] = useState("");
+  const [autopay, setAutopay] = useState(false);
 
   const [errors, setErrors] = useState({}); // one message per mandatory field that is wrong
   const [saveError, setSaveError] = useState("");
@@ -62,6 +68,9 @@ export default function AccountForm() {
           // money owed comes back negative but is typed, and sent, as a plain number
           setAmount(String(Math.abs(current.opening)));
           setIsDefault(current.is_default);
+          setBillDay(current.bill_day ? String(current.bill_day) : "");
+          setDueDay(current.due_day ? String(current.due_day) : "");
+          setAutopay(Boolean(current.autopay));
         }
       })
       .catch(() => !cancelled && setLoadFailed(true));
@@ -110,16 +119,15 @@ export default function AccountForm() {
       return;
     }
 
-    // PUT needs the full object, so fields the form doesn't show (credit
-    // card dates) are sent back as they were.
+    // The server keeps the bill day, due day and auto-pay only for a credit card.
     const body = {
       name: trimmed,
       type,
       opening: Number(amount) || 0, // always positive; an empty box means zero
       is_default: isDefault,
-      bill_day: account?.bill_day ?? null,
-      due_day: account?.due_day ?? null,
-      autopay: account?.autopay ?? false,
+      bill_day: Number(billDay) || null,
+      due_day: Number(dueDay) || null,
+      autopay,
     };
 
     setBusy("save");
@@ -160,6 +168,17 @@ export default function AccountForm() {
     }
   }
 
+  if (!can.manage) {
+    // reached by its address: accounts are the Owner's to change
+    return (
+      <div className="page">
+        <p className="callout">{t("accounts.ownersOnly")}</p>
+        <Link to="/accounts" className="btn btn-ghost">
+          {t("accountForm.backToAccounts")}
+        </Link>
+      </div>
+    );
+  }
   if (loadFailed) {
     return <Alert kind="error">{t("accountForm.loadFailed")}</Alert>;
   }
@@ -176,6 +195,12 @@ export default function AccountForm() {
       </div>
     );
   }
+
+  // "Not set", then the 1st to the 31st of every month
+  const dayOptions = [
+    { value: "", label: t("accountForm.noDay") },
+    ...Array.from({ length: 31 }, (_, i) => ({ value: String(i + 1), label: t("accountForm.day", { day: i + 1 }) })),
+  ];
 
   const amountLabel = owed
     ? editing
@@ -266,16 +291,26 @@ export default function AccountForm() {
       </div>
 
       {type === "CREDIT_CARD" && (
-        <div className="form-grid">
-          {[t("accountForm.billDate"), t("accountForm.dueDate")].map((label) => (
-            <div className="field" key={label}>
-              <span className="field-label">
-                {label} <span className="badge">{t("common.comingSoon")}</span>
-              </span>
-              <div className="text-in soon-box">{t("accountForm.notAvailable")}</div>
-            </div>
-          ))}
-        </div>
+        <>
+          <div className="form-grid">
+            {[
+              ["a-bill", t("accountForm.billDate"), billDay, setBillDay],
+              ["a-due", t("accountForm.dueDate"), dueDay, setDueDay],
+            ].map(([fieldId, label, value, change]) => (
+              <div className="field" key={fieldId}>
+                <label id={`${fieldId}-label`} htmlFor={fieldId}>
+                  {label} <small>({t("common.optional")})</small>
+                </label>
+                <Dropdown id={fieldId} labelId={`${fieldId}-label`} value={value} onChange={change} options={dayOptions} />
+              </div>
+            ))}
+          </div>
+          <small className="muted small">{t("accountForm.cardHint")}</small>
+          <label className="check">
+            <input type="checkbox" checked={autopay} onChange={(e) => setAutopay(e.target.checked)} />
+            {t("accountForm.autopay")}
+          </label>
+        </>
       )}
 
       <label className="check">

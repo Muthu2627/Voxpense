@@ -16,9 +16,25 @@ docker compose up --build
 
 Open http://localhost:3000. The API reference with a "Try it out" button is at http://localhost:3000/api/docs.
 
-The app starts **without any keys or a `.env` file**. On first start it creates a SQLite database with a default **Cash** account and 30 categories, ready for the first entry. To see the app with data, load the sample book (three accounts, two weeks of entries dated from today) with Settings › **Load sample data** or `curl -X POST http://localhost:3000/api/admin/reset`. Without a Gemini key the voice assistant uses a built-in rule-based parser that handles short sentences such as "Lunch 200 cash" or "இந்த மாதம் எவ்வளவு செலவு?".
+The app starts **without any keys or a `.env` file**. It opens on a sign-in screen: type any email address, and because no email is set up yet the 6-digit code is shown right there; type it in (and your name the first time) and you are in. You get your own **book** with a default **Cash** account and 30 categories, ready for the first entry. To see the app with data, choose **Load sample data** when the app asks (three accounts, two weeks of entries dated from today). Without a Gemini key the voice assistant uses a built-in rule-based parser that handles short sentences such as "Lunch 200 cash" or "இந்த மாதம் எவ்வளவு செலவு?".
 
-Data is kept in a Docker volume between restarts. `docker compose down -v` wipes it; the next start is a fresh book again (Cash + categories, no entries).
+Data is kept in a Docker volume between restarts. `docker compose down -v` wipes it, accounts included; the next start is empty again.
+
+### Accounts, books and family sharing
+
+- **Sign in** with an email and a 6-digit code; you stay signed in for 90 days. There is no password.
+- **Books**: each person's data lives in a book. You can be in up to three books (ones you created or joined), and switch between them at the top of the app. Language and voice settings are your own for each book.
+- **Sharing**: an owner invites people by email, or with a family code several people can use. Roles: **Owner** (everything), **Member** (adds transactions, changes only their own), **Viewer** (looks and asks questions). Each transaction shows who added it.
+
+### Transfers, loans and credit cards
+
+- **Transfers**: move money between two accounts (bank to cash, bank to card) from Accounts or the Add screen. Both balances change; it is not counted as spent or income.
+- **Loans with people** (Accounts › Loans): record money you lent or borrowed, with or without simple interest (a rate per month or per year), a due date and repayments. A repayment pays the interest due first, then the loan; only the interest counts as income or expense. A loan past its due date shows an **Overdue** badge.
+- **Credit cards**: set the bill date, payment due date and auto-pay on the card's account. Accounts and Home show "Due on …", and Overdue once the date has passed with money still owed.
+
+### Sending the login code by email
+
+Without email settings the code is shown on the login screen, which is fine on your own machine but means anyone can sign in as any email. Before putting the app somewhere others can reach, copy `.env.example` to `.env` and fill in `SMTP_HOST`, `SMTP_USER` and `SMTP_PASSWORD` (for Gmail: `smtp.gmail.com`, the address, and an [app password](https://myaccount.google.com/apppasswords)). Codes are then emailed and no longer shown.
 
 ### With a Gemini key (long and mixed-language sentences)
 

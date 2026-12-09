@@ -55,6 +55,9 @@ class AccountOut(ApiModel):
     bill_day: int | None = None
     due_day: int | None = None
     autopay: bool = False
+    # Credit card with a due day: the date to show ("Due on 25 Dec"), and whether it has passed unpaid.
+    due_date: date | None = None
+    overdue: bool = False
     keywords: list[str] = Field(default_factory=list)
 
 
@@ -68,6 +71,9 @@ class MetaOut(ApiModel):
     ai_engine: str  # "gemini" or "parser"
     gemini_key_set: bool
     stt_available: bool = False  # POST /api/stt works (for browsers without their own recogniser)
+    book: dict | None = None  # {id, name, role, member_count}: the book this data is from
+    user: dict | None = None  # {id, name}: who is signed in
+    settings: dict | None = None  # the caller's own settings in this book
 
 
 # --- account input -----------------------------------------------------------
@@ -132,6 +138,13 @@ class TransactionIn(BaseModel):
         return v.strip()
 
 
+class PersonOut(ApiModel):
+    """Someone in the book, as shown next to what they added."""
+
+    id: int
+    name: str
+
+
 class TransactionOut(ApiModel):
     id: int
     type: EntryKind
@@ -143,6 +156,7 @@ class TransactionOut(ApiModel):
     source: EntrySource
     ai_request_id: int | None = None
     created_at: datetime
+    created_by: PersonOut | None = None  # who added it; shown in a shared book
 
 
 class DateRange(BaseModel):
@@ -179,6 +193,15 @@ class BalanceRow(BaseModel):
     account_id: int
     balance: int | float  # rupees today; negative for card/loan
     is_owed: bool
+    due_date: date | None = None  # credit card: see AccountOut
+    overdue: bool = False
+
+
+class LoanTotals(BaseModel):
+    lent: int | float = 0  # still to come back, with interest due today
+    borrowed: int | float = 0  # still to give back, with interest due today
+    overdue_count: int = 0
+    open_count: int = 0
 
 
 class SummaryOut(BaseModel):
@@ -190,6 +213,133 @@ class SummaryOut(BaseModel):
     by_account: list[SpendRow]
     balances: list[BalanceRow]  # all accounts, today (not limited to the period)
     recent: list[TransactionOut]  # the 8 newest entries, any period
+    loans: LoanTotals = Field(default_factory=LoanTotals)  # loans with people, today
+
+
+# --- transfers ---------------------------------------------------------------
+
+
+class TransferIn(BaseModel):
+    """Body of POST /api/transfers and PUT /api/transfers/{id}.
+
+    Example: {"amount": 2000, "from_account_id": 2, "to_account_id": 1, "date": "2026-12-09", "note": "ATM"}
+    """
+
+    amount: float = Field(gt=0, le=10_000_000)
+    from_account_id: int
+    to_account_id: int
+    date: date
+    note: str = Field(default="", max_length=200)
+
+    @field_validator("note")
+    @classmethod
+    def _strip_note(cls, v: str) -> str:
+        return v.strip()
+
+
+class TransferOut(ApiModel):
+    id: int
+    amount: int | float
+    from_account_id: int
+    to_account_id: int
+    date: date
+    note: str
+    created_at: datetime
+    created_by: PersonOut | None = None
+
+
+class TransferListOut(BaseModel):
+    range: DateRange
+    count: int
+    items: list[TransferOut]
+
+
+# --- loans with people -------------------------------------------------------
+
+from .models import LoanDirection, RatePeriod  # noqa: E402
+
+
+class LoanIn(BaseModel):
+    """Body of POST /api/loans and PUT /api/loans/{id}.
+
+    `rate` is simple interest in percent per `rate_period`; 0 means no interest.
+    Example: {"direction": "LENT", "person": "Ravi", "amount": 50000, "account_id": 2,
+              "date": "2026-06-01", "due_date": "2026-12-01", "rate": 2, "rate_period": "MONTH"}
+    """
+
+    direction: LoanDirection
+    person: str = Field(min_length=1, max_length=60)
+    amount: float = Field(gt=0, le=10_000_000)
+    account_id: int
+    date: date
+    due_date: date | None = None
+    rate: float = Field(default=0, ge=0, le=100)
+    rate_period: RatePeriod = RatePeriod.MONTH
+    note: str = Field(default="", max_length=200)
+
+    @field_validator("person", "note")
+    @classmethod
+    def _strip(cls, v: str) -> str:
+        return v.strip()
+
+
+class RepaymentIn(BaseModel):
+    """Body of POST /api/loans/{id}/repayments and PUT .../repayments/{rid}."""
+
+    amount: float = Field(gt=0, le=10_000_000)
+    account_id: int
+    date: date
+
+
+class RepaymentOut(BaseModel):
+    id: int
+    date: date
+    amount: int | float
+    account_id: int
+    principal: int | float  # the part that reduced the loan
+    interest: int | float  # the part that paid interest
+    is_latest: bool = False  # only the latest repayment can be changed or deleted
+    created_by: PersonOut | None = None
+
+
+class SplitOut(BaseModel):
+    """How a repayment of `amount` on `date` would be used."""
+
+    amount: int | float
+    interest: int | float
+    principal: int | float
+    left_after: int | float  # loan amount still owed afterwards
+    total_due: int | float  # owed on that date before this repayment (loan + interest)
+
+
+class LoanOut(BaseModel):
+    id: int
+    direction: LoanDirection
+    person: str
+    amount: int | float  # the loan amount
+    account_id: int
+    date: date
+    due_date: date | None = None
+    rate: float  # percent per rate_period; 0 = no interest
+    rate_period: RatePeriod
+    note: str
+    closed: bool
+    created_by: PersonOut | None = None
+    # worked out today
+    principal_left: int | float
+    interest_due: int | float  # interest so far that is not paid yet
+    total_due: int | float  # principal_left + interest_due
+    interest_total: int | float  # all interest so far, paid or not
+    repaid: int | float  # everything paid back so far
+    overdue: bool
+    days_overdue: int = 0
+    repayment_count: int = 0
+    repayments: list[RepaymentOut] | None = None  # only on GET /api/loans/{id}
+
+
+class LoanListOut(BaseModel):
+    totals: LoanTotals
+    items: list[LoanOut]
 
 
 # --- voice route (POST /api/ai) ----------------------------------------------
@@ -232,6 +382,7 @@ class EntryRow(BaseModel):
     category_id: int | None
     date: _dt.date
     note: str = ""
+    created_by: str | None = None  # the name of who added it
 
 
 class Pick(BaseModel):
@@ -336,7 +487,8 @@ class AiOut(BaseModel):
     usual_amount: int | float | None = None
     answer: Answer | None = None  # answer only
     # error only. balance: a change was refused because it would break the account's balance rule
-    error_code: Literal["not_understood", "ai_busy", "balance"] | None = None
+    # read_only / owner_only / not_your_entry: the person's role in the book does not allow it
+    error_code: Literal["not_understood", "ai_busy", "balance", "read_only", "owner_only", "not_your_entry"] | None = None
     # control only. open: go to `target` (add | history | home | accounts | settings), with `card`
     # to prefill the form; set_language: switch the app to `target` (en | ta).
     intent: Literal["confirm", "cancel", "undo", "close", "list_options", "open", "set_language",
@@ -388,3 +540,134 @@ class AiRequestPatch(BaseModel):
     outcome: Literal["CANCELLED", "FAILED", "UNDONE"]
     followups: int | None = Field(default=None, ge=0)
     edited: bool | None = None
+
+
+# --- people, books and sharing -------------------------------------------------
+
+from .models import Role  # noqa: E402
+
+_EMAIL = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+
+
+class OtpRequestIn(BaseModel):
+    email: str = Field(max_length=254, pattern=_EMAIL)
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def _trim(cls, v):
+        return v.strip() if isinstance(v, str) else v
+
+
+class OtpRequestOut(BaseModel):
+    """`delivery` says where the code went. "screen": email is not set up on this
+    server, so the code is in `code` and the login screen shows it."""
+
+    delivery: Literal["email", "screen"]
+    is_new: bool  # no account with this email yet: the next step also asks for a name
+    code: str | None = None
+
+
+class BookSettings(BaseModel):
+    """A person's own settings inside one book."""
+
+    lang: Literal["en", "ta"] = "en"
+    auto_listen: bool = False
+    read_aloud: bool = True
+
+
+class BookSettingsPatch(BaseModel):
+    lang: Literal["en", "ta"] | None = None
+    auto_listen: bool | None = None
+    read_aloud: bool | None = None
+
+
+class OtpVerifyIn(OtpRequestIn):
+    code: str = Field(min_length=4, max_length=8)
+    name: str | None = Field(default=None, max_length=60)  # needed the first time
+    settings: BookSettingsPatch | None = None  # the device's choices, for the first book
+
+
+class UserOut(ApiModel):
+    id: int
+    email: str
+    name: str
+
+
+class BookOut(BaseModel):
+    id: int
+    name: str
+    role: Role  # the caller's role in it
+    member_count: int
+    settings: BookSettings  # the caller's settings in it
+
+
+class InviteOut(BaseModel):
+    id: int
+    book_id: int
+    book_name: str
+    role: Role
+    email: str | None  # None: a family code anyone with it can use
+    code: str
+    invited_by: str
+    expires_at: datetime
+    uses: int = 0
+
+
+class MeOut(BaseModel):
+    user: UserOut
+    books: list[BookOut]
+    invites: list[InviteOut]  # invitations addressed to this person's email
+    max_books: int
+
+
+class ProfileIn(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _trim(cls, v):
+        return v.strip() if isinstance(v, str) else v
+
+
+class BookIn(ProfileIn):
+    settings: BookSettingsPatch | None = None
+
+
+class MemberOut(BaseModel):
+    user_id: int
+    name: str
+    email: str
+    role: Role
+    is_you: bool = False
+
+
+class MemberPatch(BaseModel):
+    role: Role
+
+
+class InviteIn(BaseModel):
+    role: Role
+    email: str | None = Field(default=None, max_length=254, pattern=_EMAIL)
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def _trim(cls, v):
+        return (v.strip() or None) if isinstance(v, str) else v
+
+
+class InviteAcceptIn(BaseModel):
+    code: str = Field(min_length=4, max_length=16)
+    settings: BookSettingsPatch | None = None
+
+
+class InviteAnswerIn(BaseModel):
+    settings: BookSettingsPatch | None = None
+
+
+class InvitePreview(BaseModel):
+    """What a code leads to, shown before joining."""
+
+    book_name: str
+    role: Role
+    invited_by: str
+    already_member: bool

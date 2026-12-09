@@ -7,11 +7,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
+from ..deps import book_ctx
 from ..errors import not_found
 from ..models import AiRequest, RequestOutcome
 from ..schemas import AiRequestOut, AiRequestPatch
 
-router = APIRouter(prefix="/api/ai-requests", tags=["ai"])
+router = APIRouter(prefix="/api/ai-requests", tags=["ai"], dependencies=[Depends(book_ctx)])
 
 
 @router.get("", response_model=list[AiRequestOut])

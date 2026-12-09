@@ -42,6 +42,30 @@ class Settings:
         # Also keep the words of requests that went fine? Off by default for privacy.
         self.log_ai_text: bool = _env_bool("LOG_AI_TEXT", False)
 
+        # Login codes by email. With SMTP_HOST, SMTP_USER and SMTP_PASSWORD set (for Gmail:
+        # smtp.gmail.com, the address, and an app password) codes are emailed. Without
+        # them there is no way to send mail, so the code is shown on the login screen
+        # instead; that lets a fresh copy start with no keys, but then anyone can sign in
+        # as any email, so a public server must set the SMTP values.
+        self.smtp_host: str = os.getenv("SMTP_HOST", "").strip()
+        self.smtp_port: int = int(os.getenv("SMTP_PORT", "").strip() or 587)
+        self.smtp_user: str = os.getenv("SMTP_USER", "").strip()
+        self.smtp_password: str = os.getenv("SMTP_PASSWORD", "").strip().replace(" ", "")
+        self.smtp_from: str = os.getenv("SMTP_FROM", "").strip() or self.smtp_user
+        self.otp_on_screen: bool = _env_bool("OTP_ON_SCREEN", not self.email_enabled)
+        # How long a browser stays signed in without being used.
+        self.session_days: int = int(os.getenv("SESSION_DAYS", "").strip() or 90)
+        # Where the app is reached, for links in emails (invites). Empty: no link, only the code.
+        self.app_url: str = os.getenv("APP_URL", "").strip().rstrip("/")
+
+    @property
+    def email_enabled(self) -> bool:
+        return bool(self.smtp_host and self.smtp_user and self.smtp_password)
+
+    @property
+    def secure_cookies(self) -> bool:
+        return self.app_env == "production"
+
     @property
     def gemini_key_set(self) -> bool:
         return bool(self.gemini_api_key)

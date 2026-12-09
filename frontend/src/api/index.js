@@ -2,9 +2,19 @@
 // Screens import from this file only. Every call goes to /api/...; in
 // development Vite forwards it to the backend (vite.config.js).
 //
+// Signing in: the server sets a cookie the page cannot read; the browser sends
+// it with every call by itself. A call that comes back 401 (not signed in, or
+// the session ended) is reported to the session through `onUnauthorized`, which
+// shows the login screen.
+//
+// Books: every data call is about one book. Its id is sent as the X-Book-Id
+// header (the book the session has open, kept in utils/prefs.js).
+//
 // Money is in rupees, dates are "YYYY-MM-DD". Card and loan accounts hold
 // money owed: their opening and balance come back negative with is_owed true.
 // Gaps found while wiring this up are listed in frontend/API_REQUESTS.md.
+
+import { getBookId } from "../utils/prefs.js";
 
 /**
  * A failed call, with the server's error shape:
@@ -24,6 +34,19 @@ export class ApiError extends Error {
   }
 }
 
+let unauthorizedHandler = null;
+
+/** The session registers what to do when the server says "sign in first". */
+export function onUnauthorized(handler) {
+  unauthorizedHandler = handler;
+}
+
+// Headers every data call carries: the book it is about.
+function bookHeaders(extra = {}) {
+  const id = getBookId();
+  return id ? { ...extra, "X-Book-Id": String(id) } : extra;
+}
+
 async function request(method, path, { query, body } = {}) {
   const params = new URLSearchParams();
   Object.entries(query ?? {}).forEach(([key, value]) => {
@@ -35,7 +58,7 @@ async function request(method, path, { query, body } = {}) {
   try {
     response = await fetch(url, {
       method,
-      headers: body ? { "Content-Type": "application/json" } : undefined,
+      headers: bookHeaders(body ? { "Content-Type": "application/json" } : {}),
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch {
@@ -44,8 +67,103 @@ async function request(method, path, { query, body } = {}) {
 
   if (response.status === 204) return null;
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new ApiError(response.status, data);
+  if (!response.ok) {
+    if (response.status === 401 && !path.startsWith("/auth/")) unauthorizedHandler?.();
+    throw new ApiError(response.status, data);
+  }
   return data;
+}
+
+// ---------- signing in ----------
+
+/** POST /api/auth/request-otp — { delivery: "email"|"screen", is_new, code? }. `code` only when email is not set up. */
+export function requestOtp(email) {
+  return request("POST", "/auth/request-otp", { body: { email } });
+}
+
+/** POST /api/auth/verify — signs this browser in; returns the same as getMe(). `name` is needed the first time. */
+export function verifyOtp({ email, code, name, settings }) {
+  return request("POST", "/auth/verify", { body: { email, code, name: name || undefined, settings } });
+}
+
+/** GET /api/auth/me — { user, books: [{ id, name, role, member_count, settings }], invites, max_books }. 401 when signed out. */
+export function getMe() {
+  return request("GET", "/auth/me");
+}
+
+/** PATCH /api/auth/me — change my name. */
+export function updateProfile(name) {
+  return request("PATCH", "/auth/me", { body: { name } });
+}
+
+/** POST /api/auth/logout */
+export function logout() {
+  return request("POST", "/auth/logout");
+}
+
+// ---------- books and sharing (each returns the fresh getMe() body unless noted) ----------
+
+/** POST /api/books — a new book. 409 book_limit when already in three. */
+export function createBook(name, settings) {
+  return request("POST", "/books", { body: { name, settings } });
+}
+
+export function renameBook(id, name) {
+  return request("PATCH", `/books/${id}`, { body: { name } });
+}
+
+/** DELETE /api/books/{id} — owner only; 409 last_book for the only book. */
+export function deleteBook(id) {
+  return request("DELETE", `/books/${id}`);
+}
+
+/** GET /api/books/{id}/members — [{ user_id, name, email, role, is_you }] */
+export function getMembers(bookId) {
+  return request("GET", `/books/${bookId}/members`);
+}
+
+/** PATCH — owner changes someone's role; returns the members list. 409 last_owner. */
+export function changeRole(bookId, userId, role) {
+  return request("PATCH", `/books/${bookId}/members/${userId}`, { body: { role } });
+}
+
+/** DELETE — an owner removes someone, or you leave (your own id). Returns getMe(). */
+export function removeMember(bookId, userId) {
+  return request("DELETE", `/books/${bookId}/members/${userId}`);
+}
+
+/** GET /api/books/{id}/invites — open invitations (owner). */
+export function getInvites(bookId) {
+  return request("GET", `/books/${bookId}/invites`);
+}
+
+/** POST — invite by email, or with no email a family code several people can use. Returns the invite. */
+export function createInvite(bookId, role, email) {
+  return request("POST", `/books/${bookId}/invites`, { body: { role, email: email || undefined } });
+}
+
+export function cancelInvite(bookId, inviteId) {
+  return request("DELETE", `/books/${bookId}/invites/${inviteId}`);
+}
+
+/** GET /api/invites/{code} — { book_name, role, invited_by, already_member } */
+export function previewInvite(code) {
+  return request("GET", `/invites/${encodeURIComponent(code)}`);
+}
+
+/** POST /api/invites/accept — join with a code. 409 book_limit / already_member. */
+export function acceptCode(code, settings) {
+  return request("POST", "/invites/accept", { body: { code, settings } });
+}
+
+/** An invitation addressed to my email: accept or decline it. */
+export function answerInvite(inviteId, accept, settings) {
+  return request("POST", `/invites/${inviteId}/${accept ? "accept" : "decline"}`, { body: accept ? { settings } : undefined });
+}
+
+/** PATCH /api/settings — my settings in the current book: { lang?, auto_listen?, read_aloud? }. */
+export function updateSettings(patch) {
+  return request("PATCH", "/settings", { body: patch });
 }
 
 // ---------- meta ----------
@@ -135,6 +253,90 @@ export function deleteTransactionByVoice(id, aiRequestId) {
   return request("DELETE", `/transactions/${id}`, { query: { ai_request_id: aiRequestId } });
 }
 
+// ---------- transfers ----------
+
+/**
+ * GET /api/transfers — money moved between accounts. filters: { period, from, to, account_id }
+ * Returns { range, count, items: [{ id, amount, from_account_id, to_account_id, date, note, created_by }] }.
+ */
+export function getTransfers(filters = {}) {
+  return request("GET", "/transfers", { query: filters });
+}
+
+/** GET /api/transfers/{id} */
+export function getTransfer(id) {
+  return request("GET", `/transfers/${id}`);
+}
+
+/**
+ * POST /api/transfers  body: { amount, from_account_id, to_account_id, date, note? }
+ * Errors: 422 same_account, unknown_account, not_enough_balance, more_than_due.
+ */
+export function createTransfer(body) {
+  return request("POST", "/transfers", { body });
+}
+
+/** PUT /api/transfers/{id} — same full body. */
+export function updateTransfer(id, body) {
+  return request("PUT", `/transfers/${id}`, { body });
+}
+
+/** DELETE /api/transfers/{id} */
+export function deleteTransfer(id) {
+  return request("DELETE", `/transfers/${id}`);
+}
+
+// ---------- loans with people ----------
+
+/** GET /api/loans — { totals: { lent, borrowed, overdue_count, open_count }, items } with each loan's state today. */
+export function getLoans() {
+  return request("GET", "/loans");
+}
+
+/** GET /api/loans/{id} — one loan with its repayments (newest first). */
+export function getLoan(id) {
+  return request("GET", `/loans/${id}`);
+}
+
+/**
+ * POST /api/loans
+ * body: { direction: "LENT"|"BORROWED", person, amount, account_id, date, due_date?, rate?, rate_period?: "MONTH"|"YEAR", note? }
+ * Errors: 422 future_date, due_before_start, not_enough_balance, more_than_due.
+ */
+export function createLoan(body) {
+  return request("POST", "/loans", { body });
+}
+
+/** PUT /api/loans/{id} — same full body. 409 loan_has_repayments when the fixed fields change. */
+export function updateLoan(id, body) {
+  return request("PUT", `/loans/${id}`, { body });
+}
+
+/** DELETE /api/loans/{id} — with its repayments and their interest entries. */
+export function deleteLoan(id) {
+  return request("DELETE", `/loans/${id}`);
+}
+
+/** GET /api/loans/{id}/split — how a repayment would be used: { interest, principal, left_after, total_due }. */
+export function getRepaymentSplit(loanId, amount, date, replacing) {
+  return request("GET", `/loans/${loanId}/split`, { query: { amount, date, replacing } });
+}
+
+/** POST /api/loans/{id}/repayments  body: { amount, account_id, date }. Returns the loan. 422 more_than_outstanding, date_too_early. */
+export function addRepayment(loanId, body) {
+  return request("POST", `/loans/${loanId}/repayments`, { body });
+}
+
+/** PUT /api/loans/{id}/repayments/{rid} — the latest repayment only (409 not_latest). */
+export function updateRepayment(loanId, repaymentId, body) {
+  return request("PUT", `/loans/${loanId}/repayments/${repaymentId}`, { body });
+}
+
+/** DELETE /api/loans/{id}/repayments/{rid} — the latest repayment only. Returns the loan. */
+export function deleteRepayment(loanId, repaymentId) {
+  return request("DELETE", `/loans/${loanId}/repayments/${repaymentId}`);
+}
+
 // ---------- voice ----------
 
 /**
@@ -158,14 +360,17 @@ export async function speechToText(wavBytes, lang) {
   try {
     response = await fetch(`/api/stt?lang=${lang === "ta" ? "ta" : "en"}`, {
       method: "POST",
-      headers: { "Content-Type": "audio/wav" },
+      headers: bookHeaders({ "Content-Type": "audio/wav" }),
       body: wavBytes,
     });
   } catch {
     throw new ApiError(0, { detail: "The server could not be reached.", code: "network_error" });
   }
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new ApiError(response.status, data);
+  if (!response.ok) {
+    if (response.status === 401) unauthorizedHandler?.();
+    throw new ApiError(response.status, data);
+  }
   return data.text ?? "";
 }
 
@@ -192,7 +397,7 @@ export function getSummary(period) {
 
 // ---------- admin ----------
 
-/** POST /api/admin/reset — replace everything with the sample book. 403 reset_disabled on production. */
+/** POST /api/admin/reset — empty the current book and load the sample book into it (owners only). */
 export function loadSampleData() {
   return request("POST", "/admin/reset");
 }
