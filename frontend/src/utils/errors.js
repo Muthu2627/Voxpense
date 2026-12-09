@@ -25,6 +25,14 @@ const KNOWN = {
   invite_invalid: "join.invalid",
   invite_expired: "join.expired",
   last_owner: "family.lastOwner",
+  // transfers and loans
+  same_account: "transfer.sameAccount",
+  loan_interest: "loans.interestEntry",
+  loan_has_repayments: "loans.fixed",
+  not_latest: "loans.notLatest",
+  future_date: "loans.futureDate",
+  due_before_start: "loans.dueBeforeStart",
+  date_too_early: "loans.dateTooEarly",
 };
 
 export function errorMessage(error, fallbackKey) {
@@ -34,6 +42,10 @@ export function errorMessage(error, fallbackKey) {
     return error.code === "not_enough_balance"
       ? i18n.t("entry.notEnough", { balance: error.data?.balance > 0 ? amount : "0" })
       : i18n.t("entry.moreThanDue", { due: amount });
+  }
+  if (error?.code === "more_than_outstanding") {
+    const due = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(error.data?.total_due ?? 0);
+    return i18n.t("loans.moreThanOwed", { amount: due });
   }
   if (error?.code === "otp_wait") return i18n.t("auth.wait", { seconds: error.data?.wait ?? 30 });
   if (error?.code === "otp_limit") return i18n.t("auth.codeLimit", { count: error.data?.minutes ?? 60 });

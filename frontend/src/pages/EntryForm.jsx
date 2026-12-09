@@ -300,6 +300,12 @@ export default function EntryForm() {
             {t(`types.${key}`)}
           </button>
         ))}
+        {/* moving money between accounts has its own form */}
+        {!editing && (
+          <button type="button" aria-pressed="false" onClick={() => navigate("/accounts/transfer", { state: { back: "/add" } })}>
+            {t("types.transfer")}
+          </button>
+        )}
       </div>
 
       {errorList.length > 0 && (

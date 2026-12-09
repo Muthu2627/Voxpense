@@ -253,6 +253,90 @@ export function deleteTransactionByVoice(id, aiRequestId) {
   return request("DELETE", `/transactions/${id}`, { query: { ai_request_id: aiRequestId } });
 }
 
+// ---------- transfers ----------
+
+/**
+ * GET /api/transfers — money moved between accounts. filters: { period, from, to, account_id }
+ * Returns { range, count, items: [{ id, amount, from_account_id, to_account_id, date, note, created_by }] }.
+ */
+export function getTransfers(filters = {}) {
+  return request("GET", "/transfers", { query: filters });
+}
+
+/** GET /api/transfers/{id} */
+export function getTransfer(id) {
+  return request("GET", `/transfers/${id}`);
+}
+
+/**
+ * POST /api/transfers  body: { amount, from_account_id, to_account_id, date, note? }
+ * Errors: 422 same_account, unknown_account, not_enough_balance, more_than_due.
+ */
+export function createTransfer(body) {
+  return request("POST", "/transfers", { body });
+}
+
+/** PUT /api/transfers/{id} — same full body. */
+export function updateTransfer(id, body) {
+  return request("PUT", `/transfers/${id}`, { body });
+}
+
+/** DELETE /api/transfers/{id} */
+export function deleteTransfer(id) {
+  return request("DELETE", `/transfers/${id}`);
+}
+
+// ---------- loans with people ----------
+
+/** GET /api/loans — { totals: { lent, borrowed, overdue_count, open_count }, items } with each loan's state today. */
+export function getLoans() {
+  return request("GET", "/loans");
+}
+
+/** GET /api/loans/{id} — one loan with its repayments (newest first). */
+export function getLoan(id) {
+  return request("GET", `/loans/${id}`);
+}
+
+/**
+ * POST /api/loans
+ * body: { direction: "LENT"|"BORROWED", person, amount, account_id, date, due_date?, rate?, rate_period?: "MONTH"|"YEAR", note? }
+ * Errors: 422 future_date, due_before_start, not_enough_balance, more_than_due.
+ */
+export function createLoan(body) {
+  return request("POST", "/loans", { body });
+}
+
+/** PUT /api/loans/{id} — same full body. 409 loan_has_repayments when the fixed fields change. */
+export function updateLoan(id, body) {
+  return request("PUT", `/loans/${id}`, { body });
+}
+
+/** DELETE /api/loans/{id} — with its repayments and their interest entries. */
+export function deleteLoan(id) {
+  return request("DELETE", `/loans/${id}`);
+}
+
+/** GET /api/loans/{id}/split — how a repayment would be used: { interest, principal, left_after, total_due }. */
+export function getRepaymentSplit(loanId, amount, date, replacing) {
+  return request("GET", `/loans/${loanId}/split`, { query: { amount, date, replacing } });
+}
+
+/** POST /api/loans/{id}/repayments  body: { amount, account_id, date }. Returns the loan. 422 more_than_outstanding, date_too_early. */
+export function addRepayment(loanId, body) {
+  return request("POST", `/loans/${loanId}/repayments`, { body });
+}
+
+/** PUT /api/loans/{id}/repayments/{rid} — the latest repayment only (409 not_latest). */
+export function updateRepayment(loanId, repaymentId, body) {
+  return request("PUT", `/loans/${loanId}/repayments/${repaymentId}`, { body });
+}
+
+/** DELETE /api/loans/{id}/repayments/{rid} — the latest repayment only. Returns the loan. */
+export function deleteRepayment(loanId, repaymentId) {
+  return request("DELETE", `/loans/${loanId}/repayments/${repaymentId}`);
+}
+
 // ---------- voice ----------
 
 /**

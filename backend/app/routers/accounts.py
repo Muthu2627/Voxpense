@@ -22,7 +22,7 @@ from ..db import get_db
 from ..deps import BookCtx, book_ctx, owner_only
 from ..errors import ApiError, not_found
 from ..ledger import account_out, accounts_with_balances, balances_paise
-from ..models import OWED_TYPES, Account, AiRequest, RequestOutcome, Transaction
+from ..models import OWED_TYPES, Account, AiRequest, Loan, LoanRepayment, RequestOutcome, Transaction, Transfer
 from ..schemas import AccountIn, AccountOut, paise
 
 router = APIRouter(prefix="/api/accounts", tags=["accounts"], dependencies=[Depends(book_ctx)])
@@ -145,7 +145,17 @@ def update_account(
 def delete_account(account_id: int, db: Session = Depends(get_db), _ctx: BookCtx = Depends(owner_only)) -> Response:
     account = _find(db, account_id)
 
-    entry_count = db.scalar(select(func.count(Transaction.id)).where(Transaction.account_id == account.id)) or 0
+    # entries, transfers (either side), loans and repayments all hold the account
+    entry_count = sum(
+        db.scalar(select(func.count(model.id)).where(column == account.id)) or 0
+        for model, column in (
+            (Transaction, Transaction.account_id),
+            (Transfer, Transfer.from_account_id),
+            (Transfer, Transfer.to_account_id),
+            (Loan, Loan.account_id),
+            (LoanRepayment, LoanRepayment.account_id),
+        )
+    )
     if entry_count:
         raise ApiError(
             409,

@@ -27,7 +27,10 @@ from .models import (
     Category,
     EntryKind,
     EntrySource,
+    Loan,
+    LoanRepayment,
     Transaction,
+    Transfer,
 )
 
 # --- accounts ----------------------------------------------------------------
@@ -223,6 +226,9 @@ def ensure_baseline(db: Session) -> bool:
 
 def clear_book(db: Session) -> None:
     """Delete everything in the session's book (children first, for the foreign keys)."""
+    db.execute(delete(LoanRepayment))
+    db.execute(delete(Loan))
+    db.execute(delete(Transfer))
     db.execute(delete(Transaction))
     db.execute(delete(AiRequest))
     db.execute(delete(Account))

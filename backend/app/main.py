@@ -22,7 +22,7 @@ from . import db as database
 from .ai.engine import get_understander
 from .config import settings
 from .errors import install_error_handlers
-from .routers import accounts, admin, ai, ai_requests, auth, books, meta, stt, summary, transactions
+from .routers import accounts, admin, ai, ai_requests, auth, books, loans, meta, stt, summary, transactions, transfers
 
 log = logging.getLogger("voxpense")
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
@@ -47,6 +47,8 @@ app.include_router(books.router)
 app.include_router(meta.router)
 app.include_router(accounts.router)
 app.include_router(transactions.router)
+app.include_router(transfers.router)
+app.include_router(loans.router)
 app.include_router(summary.router)
 app.include_router(ai.router)
 app.include_router(ai_requests.router)

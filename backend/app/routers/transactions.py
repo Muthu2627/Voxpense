@@ -24,7 +24,7 @@ from ..db import get_db
 from ..deps import BookCtx, book_ctx, can_write
 from ..errors import ApiError, not_found
 from ..ledger import PERIODS, _conditions, balance_problem, resolve_period, totals_paise
-from ..models import Account, AiRequest, Category, EntryKind, RequestOutcome, Transaction
+from ..models import Account, AiRequest, Category, EntryKind, LoanRepayment, RequestOutcome, Transaction
 from ..schemas import (
     DateRange,
     Totals,
@@ -52,6 +52,16 @@ def _find(db: Session, transaction_id: int) -> Transaction:
 def _assert_may_change(ctx: BookCtx, row: Transaction) -> None:
     if not ctx.may_change(row.created_by):
         raise ApiError(403, "You can only change entries you added.", "not_your_entry")
+
+
+def _assert_not_loan_interest(db: Session, row: Transaction) -> None:
+    """The interest entry of a loan repayment belongs to that repayment."""
+    if db.scalar(select(LoanRepayment.id).where(LoanRepayment.interest_transaction_id == row.id)) is not None:
+        raise ApiError(
+            409,
+            "This is the interest part of a loan repayment. Change or delete the repayment instead.",
+            "loan_interest",
+        )
 
 
 def _article(kind: str) -> str:
@@ -195,6 +205,7 @@ def update_transaction(
 ) -> TransactionOut:
     row = _find(db, transaction_id)
     _assert_may_change(ctx, row)
+    _assert_not_loan_interest(db, row)
     _validate_refs(db, body)
     _check_balance(db, body, replacing=row)
     _apply(row, body)
@@ -219,6 +230,7 @@ def delete_transaction(
 ) -> Response:
     row = _find(db, transaction_id)
     _assert_may_change(ctx, row)
+    _assert_not_loan_interest(db, row)
     if ai_request_id is not None:  # deleted by voice ("delete the last entry"): close that request
         req = db.get(AiRequest, ai_request_id)
         if req is not None:

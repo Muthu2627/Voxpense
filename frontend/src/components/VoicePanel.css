@@ -201,8 +201,6 @@
 
 .vcard.old .vcard-body { border-color: var(--line); opacity: 0.7; }
 .vcard-body .badge { align-self: flex-start; }
-.badge-expense { background: var(--expense-soft); color: var(--expense); }
-.badge-income { background: var(--income-soft); color: var(--income); }
 
 .vcard-amount { font-size: 2rem; line-height: 1.1; }
 .vcard-amount.expense { color: var(--expense); }

@@ -6,6 +6,7 @@ import VoiceIcon from "./assets/svgs/voice.svg?react"; // Talk to Vox
 import PlusIcon from "./assets/svgs/plus.svg?react";
 import WalletIcon from "./assets/svgs/wallet.svg?react";
 import GearIcon from "./assets/svgs/gear.svg?react";
+import LoanIcon from "./assets/svgs/loan.svg?react";
 import Home from "./pages/Home.jsx";
 import Entries from "./pages/Entries.jsx";
 import Speak from "./pages/Speak.jsx";
@@ -15,6 +16,10 @@ import AccountForm from "./pages/AccountForm.jsx";
 import Settings from "./pages/Settings.jsx";
 import Books from "./pages/Books.jsx";
 import Family from "./pages/Family.jsx";
+import TransferForm from "./pages/TransferForm.jsx";
+import Loans from "./pages/Loans.jsx";
+import LoanForm from "./pages/LoanForm.jsx";
+import LoanDetail from "./pages/LoanDetail.jsx";
 
 // Single source of truth for the app's tabs: the router, the phone tab bar and
 // the desktop sidebar are all built from this list. label (short, for the tab
@@ -35,6 +40,13 @@ export const SUB_ROUTES = [
   { id: "entry-edit", path: "/entries/:id/edit", title: "nav.editEntry", Page: EntryForm },
   { id: "account-new", path: "/accounts/new", title: "nav.addAccount", Page: AccountForm },
   { id: "account-edit", path: "/accounts/:id/edit", title: "nav.editAccount", Page: AccountForm },
+  // money moved between accounts, and loans with people: both live under Accounts
+  { id: "transfer", path: "/accounts/transfer", title: "nav.transfer", Page: TransferForm },
+  { id: "transfer-edit", path: "/accounts/transfer/:id/edit", title: "nav.editTransfer", Page: TransferForm },
+  { id: "loans", path: "/accounts/loans", label: "nav.loans", title: "nav.loans", Icon: LoanIcon, Page: Loans },
+  { id: "loan-new", path: "/accounts/loans/new", title: "nav.addLoan", Page: LoanForm }, // before :id, for the page title
+  { id: "loan-edit", path: "/accounts/loans/:id/edit", title: "nav.editLoan", Page: LoanForm },
+  { id: "loan", path: "/accounts/loans/:id", title: "nav.loan", Page: LoanDetail },
   { id: "books", path: "/settings/books", title: "nav.books", Page: Books },
   { id: "family", path: "/settings/family", title: "nav.family", Page: Family },
 ];
@@ -48,4 +60,5 @@ export const SETTINGS = byId.settings;
 export const TAB_BAR = [byId.home, byId.entries, byId.speak, byId.add, byId.accounts];
 
 // Desktop: Speak is the big button on top of the sidebar, the rest are listed below it.
-export const SIDE_NAV = [byId.home, byId.entries, byId.add, byId.accounts, byId.settings];
+// Loans has room here; on the phone it is reached from Accounts.
+export const SIDE_NAV = [byId.home, byId.entries, byId.add, byId.accounts, SUB_ROUTES.find((r) => r.id === "loans"), byId.settings];

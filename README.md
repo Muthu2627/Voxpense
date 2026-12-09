@@ -26,6 +26,12 @@ Data is kept in a Docker volume between restarts. `docker compose down -v` wipes
 - **Books**: each person's data lives in a book. You can be in up to three books (ones you created or joined), and switch between them at the top of the app. Language and voice settings are your own for each book.
 - **Sharing**: an owner invites people by email, or with a family code several people can use. Roles: **Owner** (everything), **Member** (adds transactions, changes only their own), **Viewer** (looks and asks questions). Each transaction shows who added it.
 
+### Transfers, loans and credit cards
+
+- **Transfers**: move money between two accounts (bank to cash, bank to card) from Accounts or the Add screen. Both balances change; it is not counted as spent or income.
+- **Loans with people** (Accounts › Loans): record money you lent or borrowed, with or without simple interest (a rate per month or per year), a due date and repayments. A repayment pays the interest due first, then the loan; only the interest counts as income or expense. A loan past its due date shows an **Overdue** badge.
+- **Credit cards**: set the bill date, payment due date and auto-pay on the card's account. Accounts and Home show "Due on …", and Overdue once the date has passed with money still owed.
+
 ### Sending the login code by email
 
 Without email settings the code is shown on the login screen, which is fine on your own machine but means anyone can sign in as any email. Before putting the app somewhere others can reach, copy `.env.example` to `.env` and fill in `SMTP_HOST`, `SMTP_USER` and `SMTP_PASSWORD` (for Gmail: `smtp.gmail.com`, the address, and an [app password](https://myaccount.google.com/apppasswords)). Codes are then emailed and no longer shown.

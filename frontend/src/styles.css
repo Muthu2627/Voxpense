@@ -83,10 +83,19 @@ button { cursor: pointer; }
 }
 
 .topbar-title {
+  flex: 1 1 0;
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
+}
+
+/* a title too long for the row is cut with "…" rather than pushing things out */
+.topbar-title h1 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .topbar-logo { flex: none; width: 32px; height: 32px; }
@@ -819,6 +828,10 @@ main {
   white-space: nowrap;
 }
 
+.badge-expense,
+.badge-overdue { background: var(--expense-soft); color: var(--expense); }
+.badge-income { background: var(--income-soft); color: var(--income); }
+
 .badge-accent {
   background: var(--accent-soft);
   color: var(--accent);
@@ -1179,12 +1192,20 @@ a.acc-row:hover { background: var(--sunk); }
 
 .tx-main strong { font-weight: 600; }
 
+/* The details line ("Lunch · Cash · added by Maran") wraps on a phone, so nothing
+   is cut off; on a wide screen it stays on one line. */
 .tx-main small {
-  overflow: hidden;
   font-size: 0.8125rem;
   color: var(--ink-2);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 900px) {
+  .tx-main small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 .tx-amount {
@@ -1604,9 +1625,14 @@ button.say-cta { border: 2px solid var(--accent); }
   color: var(--ink-2);
 }
 
-/* in the phone's top bar: just the dropdown, as wide as the name needs */
+/* On a phone the top bar has two rows: the page title with Settings, and under
+   it the book, full width. Side by side they ran into each other on long
+   titles ("Transactions", "Family sharing"). */
+.topbar { flex-wrap: wrap; }
+
 .book-switch.compact {
-  flex: 0 1 190px;
+  order: 3; /* after the title and the Settings button: its own row */
+  flex: 1 0 100%;
   min-width: 0;
 }
 
@@ -1789,4 +1815,72 @@ a.invite-note {
   background: var(--sunk);
   color: var(--ink-2);
   border: 1px dashed var(--ink-2);
+}
+
+
+/* ---------- transfers and loans ---------- */
+
+/* a badge inside the small grey line under a name (card due date) */
+.acc-type .badge { margin-left: 6px; }
+
+.totals.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+/* Home: one line under the balances, linking to Loans */
+.loans-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 16px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: inherit;
+  font-size: 0.9375rem;
+}
+
+a.loans-line:hover { background: var(--sunk); }
+.loans-line .badge { margin-left: 6px; }
+
+.loan-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* label / value pairs on the loan screen */
+.kv {
+  display: grid;
+  gap: 0;
+  margin: 12px 0;
+}
+
+.kv > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 0;
+  border-bottom: 1px dashed var(--line);
+}
+
+.kv dt { color: var(--ink-2); }
+.kv dd { margin: 0; font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+
+/* interest: the percent box and the per month / per year switch */
+.rate-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.rate-row .amount-in { flex: 1 1 110px; }
+.rate-row .seg { flex: 1 1 180px; margin: 0; }
+
+.rep-row { flex-wrap: wrap; }
+
+@media (max-width: 699px) {
+  .rep-row .row-actions { flex: 1 0 100%; justify-content: flex-start; }
 }

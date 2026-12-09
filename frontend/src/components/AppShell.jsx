@@ -102,7 +102,8 @@ export default function AppShell() {
 
           <nav className="side-nav" aria-label={t("nav.main")}>
             {SIDE_NAV.filter(allowed).map(({ id, path, title, Icon }) => (
-              <NavLink key={id} to={path} end={path === "/"}>
+              // Loans sits under /accounts but has its own item: Accounts is not lit there
+              <NavLink key={id} to={path} end={path === "/" || (path === "/accounts" && pathname.startsWith("/accounts/loans"))}>
                 <Icon />
                 {t(title)}
               </NavLink>

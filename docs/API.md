@@ -185,11 +185,13 @@ The account object (same in every accounts response):
 | `name` | string | unique in the book, ignoring case; any language, stored as sent |
 | `type` | enum | `CASH`, `BANK`, `DEBIT_CARD`, `UPI`, `CREDIT_CARD`, `LOAN`, `INVESTMENT`, `OTHER` |
 | `opening` | number | rupees; negative for card/loan |
-| `balance` | number | rupees today = opening + income − expense |
+| `balance` | number | rupees today = opening + income − expense, plus transfers in − out and loan money (see Transfers, Loans) |
 | `is_owed` | bool | true for `CREDIT_CARD` and `LOAN`; show balance as "due" |
 | `is_default` | bool | exactly one account is true |
 | `bill_day`, `due_day` | int or null | 1–31, credit cards only |
 | `autopay` | bool | credit cards only |
+| `due_date` | date or null | credit card with a `due_day`: the next due date, or the one that passed when `overdue` |
+| `overdue` | bool | the due day has passed (until the next bill day), money is still owed and the card is not on auto-pay |
 | `keywords` | string[] | voice matching; ignore in UI |
 
 ### `GET /api/accounts`
@@ -452,6 +454,56 @@ DELETE /api/transactions/35?reason=undo   (the voice panel's "undo" within 10 se
 
 ---
 
+## Transfers (money moved between accounts)
+
+A transfer changes both balances and is neither spending nor income, so it is never in
+the totals of `/api/transactions` or `/api/summary`. The usual balance rules apply to both
+sides: the account the money leaves may not go below zero (`not_enough_balance`), and a
+credit card may not be paid more than is due (`more_than_due`). Roles as for entries.
+
+| Call | Notes |
+|---|---|
+| `GET /api/transfers?period=&from=&to=&account_id=` | `{range, count, items}`; `account_id` matches either side |
+| `GET /api/transfers/{id}` | one transfer |
+| `POST /api/transfers` | body `{amount, from_account_id, to_account_id, date, note?}`; 422 `same_account`, `unknown_account` |
+| `PUT /api/transfers/{id}` | same full body |
+| `DELETE /api/transfers/{id}` | 204 |
+
+Item: `{id, amount, from_account_id, to_account_id, date, note, created_at, created_by}`.
+
+---
+
+## Loans with people
+
+Money lent to a person or borrowed from one. The loan amount moves the balance of the
+chosen account when the loan starts (lent: out, borrowed: in) and is never spending or
+income. Interest is optional and simple: `rate` percent per `rate_period` (`MONTH` or
+`YEAR`) on the amount still owed. A month is a calendar month plus leftover days / 30; a
+year is days / 365. Example: ₹50,000 at 2% a month for 6 months is ₹6,000 interest.
+
+A repayment pays the interest due first, then the loan amount. Its interest part is also
+saved as a normal entry (income "Interest" when lent, expense "EMI & loan payments" when
+borrowed, note `Interest: <person>`), so the totals count only the interest. That entry
+cannot be edited or deleted directly (409 `loan_interest`); change the repayment.
+
+| Call | Notes |
+|---|---|
+| `GET /api/loans` | `{totals: {lent, borrowed, overdue_count, open_count}, items}`, open loans first |
+| `GET /api/loans/{id}` | the loan with `repayments` (newest first) |
+| `POST /api/loans` | body `{direction: "LENT"|"BORROWED", person, amount, account_id, date, due_date?, rate?, rate_period?, note?}`; 422 `future_date`, `due_before_start` |
+| `PUT /api/loans/{id}` | same body; 409 `loan_has_repayments` if the direction, amount, date or interest change once it has repayments |
+| `DELETE /api/loans/{id}` | removes its repayments and their interest entries too |
+| `GET /api/loans/{id}/split?amount=&date=&replacing=` | preview: `{amount, interest, principal, left_after, total_due}` |
+| `POST /api/loans/{id}/repayments` | body `{amount, account_id, date}`; returns the loan; 422 `more_than_outstanding` (`total_due`), `date_too_early` |
+| `PUT` / `DELETE /api/loans/{id}/repayments/{rid}` | the latest repayment only (409 `not_latest`); returns the loan |
+
+Each loan carries where it stands today: `principal_left`, `interest_due`, `total_due`,
+`interest_total`, `repaid`, `closed` (fully repaid), `overdue` (the due date has passed and
+something is still owed) and `days_overdue`. `GET /api/summary` returns the same `loans`
+totals for the Home screen.
+
+---
+
 ## Summary (Home screen)
 
 ### `GET /api/summary` — one call for the whole Home screen
@@ -499,7 +551,8 @@ GET /api/summary?period=month
 | `income`, `left` | the two smaller numbers; `left` = income − expense and can be negative |
 | `by_category` | the **Spending by category** table: `id` is a `category_id`, `amount` in rupees, `share` is percent of `expense` (draw the small bar from it). Only categories with spending, biggest first. The total row is `expense`. |
 | `by_account` | the **Spending by account** table, same shape with `account_id`s. |
-| `balances` | every account's balance **today**, not limited to the period. `is_owed` true → show as "₹8,000 due". |
+| `balances` | every account's balance **today**, not limited to the period. `is_owed` true → show as "₹8,000 due". Cards also carry `due_date` and `overdue`. |
+| `loans` | loans with people, today: `{lent, borrowed, overdue_count, open_count}` (amounts still owed, with interest). |
 | `recent` | the 8 newest entries across all time, same shape as `/api/transactions` items. |
 
 Notes

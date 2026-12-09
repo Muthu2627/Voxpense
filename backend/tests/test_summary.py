@@ -37,7 +37,11 @@ def test_by_category_only_counts_expenses(client):
 def test_balances_match_accounts_endpoint(client):
     s = client.get("/api/summary").json()
     accounts = client.get("/api/accounts").json()
-    assert s["balances"] == [{"account_id": a["id"], "balance": a["balance"], "is_owed": a["is_owed"]} for a in accounts]
+    assert s["balances"] == [
+        {"account_id": a["id"], "balance": a["balance"], "is_owed": a["is_owed"],
+         "due_date": a["due_date"], "overdue": a["overdue"]}
+        for a in accounts
+    ]
 
 
 def test_recent_is_eight_newest_regardless_of_period(client):

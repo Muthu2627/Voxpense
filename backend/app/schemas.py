@@ -55,6 +55,9 @@ class AccountOut(ApiModel):
     bill_day: int | None = None
     due_day: int | None = None
     autopay: bool = False
+    # Credit card with a due day: the date to show ("Due on 25 Dec"), and whether it has passed unpaid.
+    due_date: date | None = None
+    overdue: bool = False
     keywords: list[str] = Field(default_factory=list)
 
 
@@ -190,6 +193,15 @@ class BalanceRow(BaseModel):
     account_id: int
     balance: int | float  # rupees today; negative for card/loan
     is_owed: bool
+    due_date: date | None = None  # credit card: see AccountOut
+    overdue: bool = False
+
+
+class LoanTotals(BaseModel):
+    lent: int | float = 0  # still to come back, with interest due today
+    borrowed: int | float = 0  # still to give back, with interest due today
+    overdue_count: int = 0
+    open_count: int = 0
 
 
 class SummaryOut(BaseModel):
@@ -201,6 +213,133 @@ class SummaryOut(BaseModel):
     by_account: list[SpendRow]
     balances: list[BalanceRow]  # all accounts, today (not limited to the period)
     recent: list[TransactionOut]  # the 8 newest entries, any period
+    loans: LoanTotals = Field(default_factory=LoanTotals)  # loans with people, today
+
+
+# --- transfers ---------------------------------------------------------------
+
+
+class TransferIn(BaseModel):
+    """Body of POST /api/transfers and PUT /api/transfers/{id}.
+
+    Example: {"amount": 2000, "from_account_id": 2, "to_account_id": 1, "date": "2026-12-09", "note": "ATM"}
+    """
+
+    amount: float = Field(gt=0, le=10_000_000)
+    from_account_id: int
+    to_account_id: int
+    date: date
+    note: str = Field(default="", max_length=200)
+
+    @field_validator("note")
+    @classmethod
+    def _strip_note(cls, v: str) -> str:
+        return v.strip()
+
+
+class TransferOut(ApiModel):
+    id: int
+    amount: int | float
+    from_account_id: int
+    to_account_id: int
+    date: date
+    note: str
+    created_at: datetime
+    created_by: PersonOut | None = None
+
+
+class TransferListOut(BaseModel):
+    range: DateRange
+    count: int
+    items: list[TransferOut]
+
+
+# --- loans with people -------------------------------------------------------
+
+from .models import LoanDirection, RatePeriod  # noqa: E402
+
+
+class LoanIn(BaseModel):
+    """Body of POST /api/loans and PUT /api/loans/{id}.
+
+    `rate` is simple interest in percent per `rate_period`; 0 means no interest.
+    Example: {"direction": "LENT", "person": "Ravi", "amount": 50000, "account_id": 2,
+              "date": "2026-06-01", "due_date": "2026-12-01", "rate": 2, "rate_period": "MONTH"}
+    """
+
+    direction: LoanDirection
+    person: str = Field(min_length=1, max_length=60)
+    amount: float = Field(gt=0, le=10_000_000)
+    account_id: int
+    date: date
+    due_date: date | None = None
+    rate: float = Field(default=0, ge=0, le=100)
+    rate_period: RatePeriod = RatePeriod.MONTH
+    note: str = Field(default="", max_length=200)
+
+    @field_validator("person", "note")
+    @classmethod
+    def _strip(cls, v: str) -> str:
+        return v.strip()
+
+
+class RepaymentIn(BaseModel):
+    """Body of POST /api/loans/{id}/repayments and PUT .../repayments/{rid}."""
+
+    amount: float = Field(gt=0, le=10_000_000)
+    account_id: int
+    date: date
+
+
+class RepaymentOut(BaseModel):
+    id: int
+    date: date
+    amount: int | float
+    account_id: int
+    principal: int | float  # the part that reduced the loan
+    interest: int | float  # the part that paid interest
+    is_latest: bool = False  # only the latest repayment can be changed or deleted
+    created_by: PersonOut | None = None
+
+
+class SplitOut(BaseModel):
+    """How a repayment of `amount` on `date` would be used."""
+
+    amount: int | float
+    interest: int | float
+    principal: int | float
+    left_after: int | float  # loan amount still owed afterwards
+    total_due: int | float  # owed on that date before this repayment (loan + interest)
+
+
+class LoanOut(BaseModel):
+    id: int
+    direction: LoanDirection
+    person: str
+    amount: int | float  # the loan amount
+    account_id: int
+    date: date
+    due_date: date | None = None
+    rate: float  # percent per rate_period; 0 = no interest
+    rate_period: RatePeriod
+    note: str
+    closed: bool
+    created_by: PersonOut | None = None
+    # worked out today
+    principal_left: int | float
+    interest_due: int | float  # interest so far that is not paid yet
+    total_due: int | float  # principal_left + interest_due
+    interest_total: int | float  # all interest so far, paid or not
+    repaid: int | float  # everything paid back so far
+    overdue: bool
+    days_overdue: int = 0
+    repayment_count: int = 0
+    repayments: list[RepaymentOut] | None = None  # only on GET /api/loans/{id}
+
+
+class LoanListOut(BaseModel):
+    totals: LoanTotals
+    items: list[LoanOut]
 
 
 # --- voice route (POST /api/ai) ----------------------------------------------

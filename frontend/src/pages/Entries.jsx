@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
-import { getMeta, getTransactions } from "../api/index.js";
+import { getMeta, getTransactions, getTransfers } from "../api/index.js";
 import CalendarIcon from "../assets/svgs/calendar.svg?react";
 import Alert from "../components/Alert.jsx";
 import Dropdown from "../components/Dropdown.jsx";
 import EntryRow from "../components/EntryRow.jsx";
 import PageLoader from "../components/PageLoader.jsx";
 import RangeCalendar from "../components/RangeCalendar.jsx";
+import TransferRow from "../components/TransferRow.jsx";
 import useClickOutside from "../hooks/useClickOutside.js";
 import useFlashMessage from "../hooks/useFlashMessage.js";
 import { accountLabel } from "../utils/accounts.js";
@@ -21,6 +22,8 @@ const TYPES = [
   { value: "", key: "all" },
   { value: "EXPENSE", key: "expense" },
   { value: "INCOME", key: "income" },
+  // money moved between accounts: its own list, with no totals (it is not spent or earned)
+  { value: "TRANSFER", key: "transfers" },
 ];
 
 const DEFAULT_PERIOD = "month";
@@ -100,6 +103,7 @@ export default function Entries() {
   const accountId = params.get("account") ?? "";
   const categoryId = params.get("category") ?? "";
   const type = params.get("type") ?? "";
+  const transfers = type === "TRANSFER";
   const customFrom = params.get("from") ?? addDays(todayISO(), -6);
   const customTo = params.get("to") ?? todayISO();
 
@@ -143,7 +147,15 @@ export default function Entries() {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    getTransactions({
+    const serverPeriod = period === "prevMonth" ? "lastMonth" : period;
+    const dates = { from: period === "custom" ? from : undefined, to: period === "custom" ? to : undefined };
+    const call = transfers
+      ? getTransfers({ period: serverPeriod, ...dates, account_id: accountId || undefined }).then((data) => ({
+          ...data,
+          totals: { income: 0, expense: 0 },
+          transfers: true,
+        }))
+      : getTransactions({
       // the server calls "Previous month" lastMonth
       period: period === "prevMonth" ? "lastMonth" : period,
       from: period === "custom" ? from : undefined,
@@ -152,7 +164,8 @@ export default function Entries() {
       account_id: accountId || undefined,
       category_id: categoryId || undefined,
       limit: PAGE_SIZE,
-    })
+    });
+    call
       .then((data) => {
         if (cancelled) return;
         setResult(data);
@@ -162,7 +175,7 @@ export default function Entries() {
     return () => {
       cancelled = true;
     };
-  }, [period, from, to, type, accountId, categoryId]);
+  }, [period, from, to, type, transfers, accountId, categoryId]);
 
   const accountsById = useMemo(() => new Map((meta?.accounts ?? []).map((a) => [a.id, a])), [meta]);
   const categoriesById = useMemo(() => new Map((meta?.categories ?? []).map((c) => [c.id, c])), [meta]);
@@ -218,7 +231,7 @@ export default function Entries() {
   function changeType(next) {
     // a chosen category of the other type would match nothing, so drop it
     const chosen = categoriesById.get(Number(categoryId));
-    const dropCategory = next && chosen && chosen.kind !== next;
+    const dropCategory = next && chosen && chosen.kind !== next; // transfers have no category either
     setFilters({ type: next, ...(dropCategory ? { category: "" } : {}) });
   }
 
@@ -306,6 +319,7 @@ export default function Entries() {
             value={categoryId}
             onChange={(next) => setFilters({ category: next })}
             options={categoryOptions}
+            disabled={transfers}
           />
         </div>
 
@@ -330,10 +344,17 @@ export default function Entries() {
         <>
           <p className="range-line">{range.from ? `${periodName} · ${formatRange(range.from, range.to)}` : t("entries.allEntries")}</p>
 
-          <Totals type={type} income={totals.income} spent={totals.expense} />
+          {/* the list on screen may still be the other kind for a moment after the switch */}
+          {result.transfers ? (
+            <p className="muted small">{t("transfer.hint")}</p>
+          ) : (
+            <Totals type={type} income={totals.income} spent={totals.expense} />
+          )}
 
           {days.length === 0 ? (
-            <p className="empty">{t(filtered ? "entries.noneForFilters" : "entries.noneInPeriod")}</p>
+            <p className="empty">
+              {t(result.transfers ? "transfer.none" : filtered ? "entries.noneForFilters" : "entries.noneInPeriod")}
+            </p>
           ) : (
             <>
               <div className="entries-days">
@@ -346,7 +367,16 @@ export default function Entries() {
                         {daySpent > 0 && <span>{t("entries.daySpent", { amount: formatINR(daySpent) })}</span>}
                       </h2>
                       <ul className="tx-list">
-                        {rows.map((entry) => (
+                        {rows.map((entry) =>
+                          result.transfers ? (
+                            <TransferRow
+                              key={entry.id}
+                              transfer={entry}
+                              from={accountsById.get(entry.from_account_id)}
+                              to={accountsById.get(entry.to_account_id)}
+                              back={back}
+                            />
+                          ) : (
                           <EntryRow
                             key={entry.id}
                             entry={entry}
@@ -354,7 +384,8 @@ export default function Entries() {
                             account={accountsById.get(entry.account_id)}
                             back={back}
                           />
-                        ))}
+                          )
+                        )}
                       </ul>
                     </section>
                   );
