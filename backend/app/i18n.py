@@ -34,6 +34,7 @@ CATEGORY_NAMES: dict[str, dict[str, str]] = {
         "personal_care": "அழகு & பராமரிப்பு",
         "gift_donation": "அன்பளிப்பு & நன்கொடை",
         "emi_loan_payments": "EMI & கடன் தவணை",
+        "interest_paid": "செலுத்திய வட்டி",
         "insurance": "காப்பீடு",
         "taxes": "வரிகள்",
         "entertainment": "பொழுதுபோக்கு",

@@ -44,12 +44,12 @@ def test_update_without_type_keeps_current_type(client):
 def test_create_credit_card_stores_owed_as_negative(client):
     res = client.post(
         "/api/accounts",
-        json={"name": "ICICI Card", "type": "CREDIT_CARD", "opening": 3000, "bill_day": 10, "due_day": 28, "autopay": True},
+        json={"name": "ICICI Card", "type": "CREDIT_CARD", "opening": 3000, "bill_day": 10, "due_day": 28},
     )
     body = res.json()
     assert res.status_code == 201
     assert body["opening"] == -3000 and body["balance"] == -3000
-    assert body["is_owed"] is True and body["bill_day"] == 10 and body["autopay"] is True
+    assert body["is_owed"] is True and body["bill_day"] == 10
 
 
 def test_duplicate_name_ignores_case(client):

@@ -9,7 +9,7 @@ import Dropdown from "../components/Dropdown.jsx";
 import PageLoader from "../components/PageLoader.jsx";
 import Required from "../components/Required.jsx";
 import useAutoClear from "../hooks/useAutoClear.js";
-import { accountLabel } from "../utils/accounts.js";
+import { accountLabel, forEntries } from "../utils/accounts.js";
 import { useSession } from "../session/SessionContext.jsx";
 import { errorMessage } from "../utils/errors.js";
 import { categoryName } from "../utils/categories.js";
@@ -119,7 +119,8 @@ export default function EntryForm() {
   const clearSaved = useCallback(() => setSavedMessage(""), []);
   useAutoClear(savedMessage, clearSaved);
 
-  const accountOptions = (meta?.accounts ?? []).map((a) => ({
+  // no loans (the app adds their interest) and no closed accounts, but keep the one already chosen
+  const accountOptions = (meta?.accounts ?? []).filter((a) => forEntries(a) || String(a.id) === accountId).map((a) => ({
     value: String(a.id),
     label: accountLabel(a),
     ...accountIcon(a),

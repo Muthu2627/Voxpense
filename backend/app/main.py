@@ -7,9 +7,12 @@ Startup (the `lifespan` function): create the tables if they do not exist. Peopl
 sign in with an email code (routers/auth.py); each gets their own book, created
 with a Cash account and the standard categories when they sign up (books.py).
 Sample entries are never loaded by themselves; POST /api/admin/reset loads them
-into the current book on demand.
+into the current book on demand. A background job adds loan interest that fell due,
+at startup and then every night (app/scheduler.py).
 """
 
+import asyncio
+import os
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -22,7 +25,8 @@ from . import db as database
 from .ai.engine import get_understander
 from .config import settings
 from .errors import install_error_handlers
-from .routers import accounts, admin, ai, ai_requests, auth, books, loans, meta, stt, summary, transactions, transfers
+from .scheduler import daily_interest
+from .routers import accounts, admin, ai, ai_requests, auth, books, loans, meta, statement, stt, summary, transactions, transfers
 
 log = logging.getLogger("voxpense")
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
@@ -31,12 +35,16 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     database.create_tables()
+    # loan interest: now, then every night (VOXPENSE_JOBS=0 turns it off, as the tests do)
+    job = asyncio.create_task(daily_interest()) if os.environ.get("VOXPENSE_JOBS", "1") != "0" else None
     if settings.otp_on_screen:
         log.warning(
             "Email is not set up (SMTP_HOST, SMTP_USER, SMTP_PASSWORD): login codes are shown on the "
             "login screen, so anyone can sign in as any email. Set them before putting this server online."
         )
     yield
+    if job is not None:
+        job.cancel()
 
 
 app = FastAPI(title="Voxpense API", version="0.2.0", lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json")
@@ -46,6 +54,7 @@ app.include_router(auth.router)
 app.include_router(books.router)
 app.include_router(meta.router)
 app.include_router(accounts.router)
+app.include_router(statement.router)
 app.include_router(transactions.router)
 app.include_router(transfers.router)
 app.include_router(loans.router)

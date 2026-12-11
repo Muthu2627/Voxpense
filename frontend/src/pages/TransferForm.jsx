@@ -9,7 +9,7 @@ import Dropdown from "../components/Dropdown.jsx";
 import PageLoader from "../components/PageLoader.jsx";
 import Required from "../components/Required.jsx";
 import { useSession } from "../session/SessionContext.jsx";
-import { accountLabel, accountName } from "../utils/accounts.js";
+import { accountLabel, accountName, forTransfers } from "../utils/accounts.js";
 import { todayISO } from "../utils/date.js";
 import { errorMessage } from "../utils/errors.js";
 import { accountIcon } from "../utils/icons.js";
@@ -55,6 +55,13 @@ export default function TransferForm() {
     Promise.all([getMeta(), load.catch((error) => (error.status === 404 ? "missing" : Promise.reject(error)))])
       .then(([data, found]) => {
         if (cancelled) return;
+        const prefill = !editing ? location.state?.prefill : null; // from the voice: what was said
+        if (prefill) {
+          if (prefill.amount) setAmount(String(prefill.amount));
+          if (prefill.from_account_id) setFromId(String(prefill.from_account_id));
+          if (prefill.to_account_id) setToId(String(prefill.to_account_id));
+          if (prefill.date) setDate(prefill.date);
+        }
         if (found === "missing") setMissing(true);
         else if (found) {
           setTransfer(found);
@@ -76,7 +83,8 @@ export default function TransferForm() {
 
   const option = (a) => ({ value: String(a.id), label: `${accountLabel(a)} · ${balanceText(a)}`, selectedLabel: accountLabel(a), ...accountIcon(a) });
   const balanceText = (a) => (a.is_owed ? t("accounts.due", { amount: formatINR(Math.max(0, -a.balance)) }) : formatINR(a.balance));
-  const accounts = meta?.accounts ?? [];
+  // open accounts, loans included (a payment or top-up); a closed one only when it is already chosen
+  const accounts = (meta?.accounts ?? []).filter((a) => forTransfers(a) || [fromId, toId].includes(String(a.id)));
   const fromOptions = accounts.map(option);
   const toOptions = accounts.filter((a) => String(a.id) !== fromId).map(option); // not the account the money leaves
 

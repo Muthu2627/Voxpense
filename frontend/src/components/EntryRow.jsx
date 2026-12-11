@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import ChevronRightIcon from "../assets/svgs/chevron-right.svg?react";
 import { useSession } from "../session/SessionContext.jsx";
-import { accountName } from "../utils/accounts.js";
+import { accountName, isLoanAccount } from "../utils/accounts.js";
 import { categoryName } from "../utils/categories.js";
 import { formatDayHeading } from "../utils/date.js";
 import { categoryIcon } from "../utils/icons.js";
@@ -20,7 +20,11 @@ export default function EntryRow({ entry, category, account, back, showDate = fa
   const { Icon, color } = categoryIcon(category ?? { name: "" });
   const income = entry.type === "INCOME";
   const { can, shared } = useSession();
-  const editable = can.edit(entry);
+  // loan interest and card charges are added by the app: they open the loan or the card
+  const auto = Boolean(entry.auto);
+  const editable = !auto && can.edit(entry);
+  const autoTo = account && !isLoanAccount(account) ? `/accounts/${entry.account_id}` : `/accounts/loans/${entry.account_id}`;
+  const to = auto ? autoTo : editable ? `/entries/${entry.id}/edit` : null;
   const details = [
     showDate && formatDayHeading(entry.date),
     entry.note,
@@ -31,12 +35,15 @@ export default function EntryRow({ entry, category, account, back, showDate = fa
     .join(" · ");
   return (
     <li>
-      <MaybeLink to={editable ? `/entries/${entry.id}/edit` : null} state={{ back, entry }} className="tx">
+      <MaybeLink to={to} state={{ back, entry }} className="tx">
         <span className="opt-ico big" style={{ "--ico": color }}>
           <Icon />
         </span>
         <span className="tx-main">
-          <strong>{category ? categoryName(category) : t("entries.unknownCategory")}</strong>
+          <strong>
+            {category ? categoryName(category) : t("entries.unknownCategory")}
+            {auto && <span className="badge">{t("statement.auto")}</span>}
+          </strong>
           {details && <small>{details}</small>}
         </span>
         <span className={income ? "tx-amount pos" : "tx-amount neg"}>
@@ -44,7 +51,7 @@ export default function EntryRow({ entry, category, account, back, showDate = fa
           {income ? "+" : "−"}
           {formatINR(entry.amount)}
         </span>
-        {editable && (
+        {to && (
           <span className="acc-arrow">
             <ChevronRightIcon />
           </span>

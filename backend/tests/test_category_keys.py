@@ -10,7 +10,7 @@ from app.seed import CATEGORIES, ensure_baseline
 
 def test_meta_returns_keys_for_system_categories(client):
     cats = client.get("/api/meta").json()["categories"]
-    assert len(cats) == 30 and all(c["key"] for c in cats)
+    assert len(cats) == 31 and all(c["key"] for c in cats)
     food = next(c for c in cats if c["name"] == "Food & dining")
     assert food["key"] == "food_dining"
 

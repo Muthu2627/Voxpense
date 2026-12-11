@@ -20,11 +20,12 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import cards
 from ..db import get_db
 from ..deps import BookCtx, book_ctx, can_write
 from ..errors import ApiError, not_found
 from ..ledger import PERIODS, _conditions, balance_problem, resolve_period, totals_paise
-from ..models import Account, AiRequest, Category, EntryKind, LoanRepayment, RequestOutcome, Transaction
+from ..models import Account, AiRequest, Category, EntryKind, RequestOutcome, Transaction
 from ..schemas import (
     DateRange,
     Totals,
@@ -55,13 +56,13 @@ def _assert_may_change(ctx: BookCtx, row: Transaction) -> None:
 
 
 def _assert_not_loan_interest(db: Session, row: Transaction) -> None:
-    """The interest entry of a loan repayment belongs to that repayment."""
-    if db.scalar(select(LoanRepayment.id).where(LoanRepayment.interest_transaction_id == row.id)) is not None:
-        raise ApiError(
-            409,
-            "This is the interest part of a loan repayment. Change or delete the repayment instead.",
-            "loan_interest",
-        )
+    """Loan interest, write-offs and card charges are worked out by the app
+    (app/loans.py, app/cards.py)."""
+    if row.auto is not None:
+        account = db.get(Account, row.account_id)
+        what = "card charge" if account is not None and account.type.value == "CREDIT_CARD" else "loan interest"
+        then = "the card's payments" if what == "card charge" else "the loan or its payments"
+        raise ApiError(409, f"The app adds this {what} itself. Change {then} instead.", "auto_entry")
 
 
 def _article(kind: str) -> str:
@@ -71,8 +72,16 @@ def _article(kind: str) -> str:
 
 def _validate_refs(db: Session, body: TransactionIn) -> None:
     """The account and category must exist, and the category must fit the type."""
-    if db.get(Account, body.account_id) is None:
+    account = db.get(Account, body.account_id)
+    if account is None:
         raise ApiError(422, f"Account {body.account_id} does not exist.", "unknown_account", field="account_id")
+    if account.is_loan:
+        raise ApiError(
+            422,
+            f"{account.name} is a loan. Record money paid or received on the loan's page; the app adds its interest.",
+            "loan_account",
+            field="account_id",
+        )
     category = db.get(Category, body.category_id)
     if category is None:
         raise ApiError(422, f"Category {body.category_id} does not exist.", "unknown_category", field="category_id")
@@ -124,6 +133,7 @@ def _out(row: Transaction) -> TransactionOut:
         note=row.note,
         source=row.source,
         ai_request_id=row.ai_request_id,
+        auto=row.auto.value if row.auto else None,
         created_at=row.created_at,
         created_by=PersonOut.model_validate(row.creator) if row.creator is not None else None,
     )
@@ -194,6 +204,7 @@ def create_transaction(
     db.add(row)
     db.flush()  # assigns row.id, needed to link the AI request
     _link_request(db, row, body.ai_request_id)
+    cards.sync_touching(db, row.account_id)
     db.commit()
     db.refresh(row)
     return _out(row)
@@ -208,6 +219,7 @@ def update_transaction(
     _assert_not_loan_interest(db, row)
     _validate_refs(db, body)
     _check_balance(db, body, replacing=row)
+    was_on = row.account_id
     _apply(row, body)
     if body.ai_request_id is not None:  # an entry changed by voice: close that request
         req = db.get(AiRequest, body.ai_request_id)
@@ -215,6 +227,8 @@ def update_transaction(
             req.outcome = RequestOutcome.EDITED if req.edited else RequestOutcome.CONFIRMED
             req.ended_well()
             req.transaction_id = row.id
+    db.flush()
+    cards.sync_touching(db, was_on, row.account_id)
     db.commit()
     db.refresh(row)
     return _out(row)
@@ -240,6 +254,9 @@ def delete_transaction(
         req = db.get(AiRequest, row.ai_request_id)
         if req is not None:
             req.outcome = RequestOutcome.UNDONE
+    was_on = row.account_id
     db.delete(row)
+    db.flush()
+    cards.sync_touching(db, was_on)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

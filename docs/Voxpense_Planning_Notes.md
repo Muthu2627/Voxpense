@@ -1320,6 +1320,37 @@ Add `--holdout --no-variants` for the unseen set, `--lang ta --show 30` to list 
 - Gemini Flash-Lite was checked on 12 sentences only (all new tools worked; it reads "highest income" as the single biggest credit, also a sensible answer). A full Gemma run on the unseen set failed on rate / time limits at one request every 2 s; rerun slower (or on a paid key) to get a real score.
 - During the browser check on 29 Nov, a preview server ignored its scratch-database setting and the local `backend/data/voxpense.db` was reset to the sample book. Any test entries and usage-log rows in it were lost; the shared demo data is unaffected.
 
+## 14. Loans as accounts, and voice for loans, transfers, books and sharing (10 Dec 2026)
+
+**Why:** the judges want a complete product. Loans were a separate list with their own repayments; a loan never showed in balances or net worth, and voice could not touch loans, transfers, books or sharing. Muthu (10 Dec): "support voice for loans and loan account creation edit delete, repayment, interest paid collected, loan balance, interest or statement questions, new book or sharing questions; if a question is not supported but the module is understandable, ask and open that form."
+
+**Loans are accounts** (`backend/app/loans.py`, `routers/loans.py`, `routers/statement.py`, `scheduler.py`)
+- Each loan is a `LOAN` account with a direction. Lent = positive balance, its interest is income "Interest"; borrowed = negative balance, its interest is expense "EMI & loan payments". Money given, payments and top-ups are transfers; payments clear interest first.
+- Simple or compound interest, monthly or yearly rate, optional interest day, optional due date (Overdue badge). A daily job at 00:05 adds the interest that is due (`VOXPENSE_JOBS=0` turns it off; tests do).
+- Any add, edit or delete on a loan's transfers works the whole loan out again from its first day (`loans.run`, a pure replay), so the interest entries always match. Overpaying is refused; reaching zero settles the loan; Close writes off what is owed (reopen undoes it).
+- Same person again: the loan form has "Add to an existing loan". With none picked and an open loan of the same direction, name and terms, the server answers 409 `same_loan` and the form asks: **Add to Ravi**, **Make a new loan** ("Ravi 2") or Cancel.
+- Every account has a statement (`GET /api/accounts/{id}/statement`): running balance, money in / out, the interest / loan split on loan payments. Home and Accounts show net worth (loans included). Old `loans` / `loan_repayments` tables are converted on startup (`db._convert_old_loans`), so the live database moves over by itself.
+- This replaces the loan module from PR #5 (teammates: the screens and API changed; see `docs/API.md` › Loans).
+
+**Voice** (`backend/app/ai/money_talk.py` understands, `backend/app/routers/ai_money.py` answers; no AI call)
+- Runs first on a fresh turn, before Gemini / Gemma / the parser. English, Tamil and Tanglish. Tamil names are matched to English ones by a rough transliteration (ரவி = Ravi, தோட்டம் = Thottam; voicing ignored since Tamil script doesn't mark it), with Tamil case endings removed (ரவிக்கு, சுரேஷிடம், மீனாவுக்கு).
+- **Loans:** new loan lent / borrowed with rate, period, simple / compound, account and date ("lent 5000 to Suresh at 2% a month from canara bank", "குமார் கிட்ட 20000 கடன் வாங்கினேன்", "Ravi kitta 5000 kadan vaanginen"); more on an open loan; payments in both directions with the interest / loan split read out; close (write-off), reopen, delete, change rate. Questions: what one person owes, interest so far, due date, overdue, repaid; totals lent / borrowed, interest paid or received (this month, last month, this year), overdue list, count, list.
+- **Transfers:** bank ↔ cash, ATM withdrawal, deposit, card bill ("பேங்க்ல இருந்து கேஷ்க்கு 2000 மாத்தினேன்"); how much was moved. **Statements and net worth:** "canara bank statement", "ரவி கடன் அறிக்கை", "what is my net worth", "when is my card bill due".
+- **Books and sharing:** which book, list, switch ("அம்மா புத்தகத்துக்கு மாறு" switches at once), new / rename / delete / leave (opens Books), share / invite / remove someone / change a role (opens Family; only an owner can invite), members, my role, what the roles mean.
+- **Other screens:** "how do I add a bank account", "delete an account", "move money" open the right screen; export, print, budgets and reminders get "Voxpense can't do that yet."
+- Reply shapes: a change is a confirm card (`op: "call"`); "yes" makes the API call the server planned, so nothing is saved by the AI. Questions come back as `info` with buttons. A detail missing ("lent money to Ravi") opens the form with what was said filled in. Viewers can ask but not change.
+- Kept apart from everyday entries: "home loan EMI 18500", "rent 15000 by bank transfer", "ATM charge 23", "FD interest 500", "bought a book 300" stay normal entries. A payment with no person named goes to the only open loan that way, or none if the book has no such loan.
+
+**Question bank** (`backend/tests/test_voice_money_corpus.py`, every sentence checked for kind and key details)
+- Part A, loans / payments / transfers / statements: **1,527 sentences** from 220 templates (names and amounts filled in), 547 in Tamil script, the rest English and Tanglish. All pass.
+- Part B, books / sharing / roles / other screens: **560 sentences** from 274 templates, 311 without the "please / hey / ok" variants, 115 in Tamil script. All pass.
+- Plus 19 everyday sentences that must be left alone, and the old entry corpus: with no loans in the book none of its 1,000+ sentences is taken by the new rules.
+- 235 backend tests pass; `vite build` clean.
+
+**Checked in the browser (10 Dec, local, typed into Talk to Vox):** "how much does Ravi owe me" → amount, due date, "9 days ago", Open Ravi; "Ravi returned 1000 in cash" → card → Yes → saved, balance down by ₹1,000; "குமார் கிட்ட கடன் வாங்கினேன் மாதம் 2% வட்டி" → loan form opened with I borrowed, குமார், 2% a month; "which book am i in"; "withdrew 500 from ATM" → card (declined); mobile width fine.
+
+**Not done / not checked:** spoken (microphone) input of these sentences on real phones; Gemini does not know these intents (the rules answer first, so it doesn't need to); a top-up or payment by voice has no "undo" (the loan page changes it); loan voice replies on a book with many people of similar names.
+
 ## Appendix A: Prototype HTML source (`voxpense-prototype.html`)
 
 Save everything inside the block below as `voxpense-prototype.html` and open it in Chrome. It is the same as the separately shared file.

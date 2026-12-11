@@ -93,7 +93,7 @@ The History screen asks for `limit=500` and, when `count` is larger, says "Showi
 - **Period names:** the app's "Previous month" is sent as `period=lastMonth`.
 - **Money owed:** the account form always sends `opening` as a positive number and shows `is_owed` balances as "₹8,000 due".
 - **One default account:** the account form disables the "Use as default account" box on the current default (the server answers `409 default_required` otherwise) and explains that another account has to be made the default.
-- **Credit card fields:** `bill_day`, `due_day` and `autopay` are edited in the account form. The server returns `due_date` and `overdue` for a card (also in the summary's `balances`), shown as "Due on …" and an Overdue badge.
+- **Credit card fields:** `bill_day`, `due_day`, `card_rate` and `late_fee` are edited in the account form (auto-pay was removed: it never paid anything). The server returns `due_date` and `overdue` for a card (also in the summary's `balances`), shown as "Due on …" and an Overdue badge.
 - **Names:** accounts and categories are shown by `name` exactly as stored; the account form sends `name` (the server's `duplicate_name` now names `field: "name"`).
 - **Errors:** `duplicate_name`, `default_required`, `account_in_use` (with `entry_count`), `last_account`, `not_found`, `reset_disabled` and field errors (`field`) have their own messages in English and Tamil; anything else shows a general "Couldn't save…" message.
 

@@ -20,7 +20,7 @@ from .. import loans as loan_math
 from ..ledger import (
     PERIODS,
     balances_paise,
-    card_due,
+    card_state,
     recent,
     resolve_period,
     spend_by,
@@ -34,8 +34,8 @@ from .transactions import _out as transaction_out
 router = APIRouter(prefix="/api", tags=["summary"], dependencies=[Depends(book_ctx)])
 
 
-def _balance_row(account: Account, balance: int) -> BalanceRow:
-    due_date, overdue = card_due(account, balance)
+def _balance_row(account: Account, balance: int, db: Session | None = None) -> BalanceRow:
+    due_date, overdue, _bill = card_state(db, account, balance)
     return BalanceRow(
         account_id=account.id, balance=rupees(balance), is_owed=account.is_owed, due_date=due_date, overdue=overdue
     )
@@ -67,7 +67,7 @@ def get_summary(
         left=rupees(income - expense),
         by_category=[SpendRow(id=i, amount=rupees(p), share=s) for i, p, s in by_cat],
         by_account=[SpendRow(id=i, amount=rupees(p), share=s) for i, p, s in by_acc],
-        balances=[_balance_row(a, bal[a.id]) for a in accounts],
+        balances=[_balance_row(a, bal[a.id], db) for a in accounts],
         recent=[transaction_out(t) for t in recent(db, 8)],
         loans=loan_math.totals(db),
     )

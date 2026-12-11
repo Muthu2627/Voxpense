@@ -167,6 +167,10 @@ def create_tables() -> None:
     _add_missing_columns()
     Base.metadata.create_all(bind=engine)
     _add_missing_indexes()
+    _convert_old_loans()
+    _add_new_categories()
+    _refile_loan_rows()
+    _clear_autopay()
 
 
 def _drop_tables_from_before_books() -> None:
@@ -191,7 +195,168 @@ _LATER_COLUMNS = [
     ("categories", "key", "VARCHAR(40)"),
     ("ai_requests", "reply", "TEXT"),
     ("ai_requests", "misses", "INTEGER NOT NULL DEFAULT 0"),
+    # loan accounts (December 2026): a loan is an account, see app/loans.py
+    ("accounts", "loan_direction", "VARCHAR(20)"),
+    ("accounts", "rate_bp", "INTEGER NOT NULL DEFAULT 0"),
+    ("accounts", "rate_period", "VARCHAR(20)"),
+    ("accounts", "interest_kind", "VARCHAR(20)"),
+    ("accounts", "interest_day", "INTEGER"),
+    ("accounts", "start_date", "DATE"),
+    ("accounts", "loan_due", "DATE"),
+    ("accounts", "closed_on", "DATE"),
+    ("accounts", "close_kind", "VARCHAR(20)"),
+    ("accounts", "note", "VARCHAR(200) NOT NULL DEFAULT ''"),
+    ("accounts", "created_by", "INTEGER REFERENCES users(id) ON DELETE SET NULL"),
+    ("transactions", "auto", "VARCHAR(20)"),
+    # credit card interest and late fees (December 2026), see app/cards.py
+    ("accounts", "late_fee_paise", "INTEGER NOT NULL DEFAULT 0"),
+    ("accounts", "charges_from", "DATE"),
 ]
+
+
+def _convert_old_loans() -> None:
+    """Loans from before loan accounts (tables `loans` and `loan_repayments`) become loan
+    accounts: the loan is a transfer out of (lent) or into (borrowed) its account, each
+    repayment a transfer back, and the interest rows are worked out again by app/loans.py
+    (the old interest entries are removed). Then the old tables are dropped. Bank loans
+    (accounts of type LOAN) from before become borrowed loans without interest."""
+    from sqlalchemy import inspect, text
+
+    with engine.begin() as conn:
+        conn.execute(text(
+            "UPDATE accounts SET loan_direction = 'BORROWED', start_date = COALESCE(start_date, DATE(created_at)) "
+            "WHERE type = 'LOAN' AND loan_direction IS NULL"
+        ))
+    if "loans" not in inspect(engine).get_table_names():
+        return
+    from datetime import date as _date
+
+    from . import loans as loan_engine
+    from .models import Account, AccountType, InterestKind, LoanDirection, RatePeriod, Transaction, Transfer
+    from .routers.loans import _free_name, _words
+
+    with engine.connect() as conn:
+        loans = [dict(r._mapping) for r in conn.execute(text("SELECT * FROM loans ORDER BY id"))]
+        reps = [dict(r._mapping) for r in conn.execute(text("SELECT * FROM loan_repayments ORDER BY date, id"))] \
+            if "loan_repayments" in inspect(engine).get_table_names() else []
+
+    def day(v):
+        return v if isinstance(v, _date) else _date.fromisoformat(str(v)[:10])
+
+    for old in loans:
+        db = SessionLocal()
+        try:
+            use_book(db, old["book_id"], old.get("created_by"))
+            lent = old["direction"] == "LENT"
+            account = Account(
+                name=_free_name(db, old["person_name"]), type=AccountType.LOAN,
+                loan_direction=LoanDirection.LENT if lent else LoanDirection.BORROWED,
+                rate_bp=old["rate_bp"] or 0, rate_period=RatePeriod(old["rate_period"] or "MONTH"),
+                interest_kind=InterestKind.SIMPLE, start_date=day(old["start_date"]),
+                loan_due=day(old["due_date"]) if old["due_date"] else None, note=old["note"] or "",
+                keywords=_words(old["person_name"]), opening_paise=0,
+            )
+            db.add(account)
+            db.flush()
+            cash = old["account_id"]
+            out_, in_ = (cash, account.id) if lent else (account.id, cash)
+            db.add(Transfer(from_account_id=out_, to_account_id=in_, amount_paise=old["principal_paise"],
+                            date=day(old["start_date"]), note=f"{'Lent to' if lent else 'Borrowed from'} {account.name}"))
+            for r in (r for r in reps if r["loan_id"] == old["id"]):
+                if r["interest_transaction_id"]:
+                    entry = db.get(Transaction, r["interest_transaction_id"])
+                    if entry is not None:
+                        db.delete(entry)
+                db.add(Transfer(from_account_id=in_, to_account_id=out_, amount_paise=r["amount_paise"],
+                                date=day(r["date"]), note=f"{'Received from' if lent else 'Paid to'} {account.name}"))
+            db.flush()
+            try:
+                loan_engine.sync(db, account)
+            except Exception:  # noqa: BLE001 - keep the money rows even if the new maths disagrees
+                pass
+            db.commit()
+        finally:
+            db.close()
+    with engine.begin() as conn:
+        conn.execute(text("DROP TABLE IF EXISTS loan_repayments"))
+        conn.execute(text("DROP TABLE IF EXISTS loans"))
+
+
+
+# The category each kind of loan row is filed under (see app/loans.py _row_shape)
+_LOAN_ROW_KEYS = {
+    ("INTEREST", "INCOME"): "interest",
+    ("INTEREST", "EXPENSE"): "interest_paid",
+    ("WRITE_OFF", "EXPENSE"): "other_expenses",
+    ("WRITE_OFF", "INCOME"): "other_income",
+}
+
+
+# Standard categories added after books were made: (key, the category it is placed after)
+_NEW_CATEGORIES = [("interest_paid", "emi_loan_payments")]
+
+
+def _add_new_categories() -> None:
+    """Books made before a standard category existed get it (once: a book that has it,
+    by key, is left alone)."""
+    from sqlalchemy import select
+
+    from .models import Book, Category
+    from .seed import CATEGORIES
+
+    with SessionLocal() as db:
+        book_ids = db.scalars(select(Book.id)).all()
+    for book_id in book_ids:
+        with SessionLocal() as db:
+            use_book(db, book_id)
+            if db.scalar(select(Category.id).limit(1)) is None:
+                continue  # an empty book gets every category when it is first opened
+            for key, after in _NEW_CATEGORIES:
+                if db.scalar(select(Category.id).where(Category.key == key)) is not None:
+                    continue
+                row = next(r for r in CATEGORIES.values() if r["key"] == key)
+                near = db.scalar(select(Category.sort_order).where(Category.key == after))
+                db.add(Category(sort_order=near if near is not None else 0, **row))
+            db.commit()
+
+
+def _clear_autopay() -> None:
+    """Auto-pay was removed (11 Dec 2026): it only hid a card's dues, it never paid them."""
+    from sqlalchemy import text
+
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE accounts SET autopay = 0 WHERE autopay = 1"))
+
+
+def _refile_loan_rows() -> None:
+    """Interest and write-off rows filed under the wrong category (before 11 Dec 2026,
+    interest on money borrowed went to the book's first expense category, Food) are
+    worked out again, which files them under Interest paid / Other expenses."""
+    from sqlalchemy import text
+
+    from . import loans as loan_engine
+    from .models import Account
+
+    with engine.connect() as conn:
+        rows = conn.execute(text(
+            "SELECT t.book_id, t.account_id, t.auto, t.type, c.key FROM transactions t "
+            "JOIN accounts a ON a.id = t.account_id AND a.type = 'LOAN' "
+            "LEFT JOIN categories c ON c.id = t.category_id WHERE t.auto IS NOT NULL"
+        )).all()
+    wrong = sorted({(book_id, account_id) for book_id, account_id, auto, kind, key in rows
+                    if _LOAN_ROW_KEYS.get((auto, kind)) != key})
+    for book_id, account_id in wrong:
+        db = SessionLocal()
+        try:
+            use_book(db, book_id)
+            account = db.get(Account, account_id)
+            if account is not None:
+                loan_engine.sync(db, account)
+                db.commit()
+        except Exception:  # a loan whose rows don't add up is left as it is
+            db.rollback()
+        finally:
+            db.close()
 
 
 def _add_missing_indexes() -> None:

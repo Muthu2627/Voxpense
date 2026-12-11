@@ -74,6 +74,11 @@ async function request(method, path, { query, body } = {}) {
   return data;
 }
 
+/** A change planned by voice (loan, payment, transfer...): the route and body the server gave. */
+export function voiceCall(method, path, body) {
+  return request(method, path, { body: body ?? undefined });
+}
+
 // ---------- signing in ----------
 
 /** POST /api/auth/request-otp — { delivery: "email"|"screen", is_new, code? }. `code` only when email is not set up. */
@@ -182,7 +187,7 @@ export function getAccounts() {
 
 /**
  * POST /api/accounts
- * body: { name, type, opening?, is_default?, bill_day?, due_day?, autopay? }
+ * body: { name, type, opening?, is_default?, bill_day?, due_day?, card_rate?, late_fee? }
  * opening is always positive; for cards and loans it is the amount owed.
  * Errors: 409 duplicate_name, 422 validation_error.
  */
@@ -286,55 +291,64 @@ export function deleteTransfer(id) {
   return request("DELETE", `/transfers/${id}`);
 }
 
-// ---------- loans with people ----------
+// ---------- loans (each loan is an account of type LOAN) ----------
 
 /** GET /api/loans — { totals: { lent, borrowed, overdue_count, open_count }, items } with each loan's state today. */
 export function getLoans() {
   return request("GET", "/loans");
 }
 
-/** GET /api/loans/{id} — one loan with its repayments (newest first). */
+/** GET /api/loans/{id} — one loan (id is its account id). */
 export function getLoan(id) {
   return request("GET", `/loans/${id}`);
 }
 
 /**
- * POST /api/loans
- * body: { direction: "LENT"|"BORROWED", person, amount, account_id, date, due_date?, rate?, rate_period?: "MONTH"|"YEAR", note? }
- * Errors: 422 future_date, due_before_start, not_enough_balance, more_than_due.
+ * POST /api/loans — a new loan, or more money on an existing one.
+ * body: { direction: "LENT"|"BORROWED", name, amount, date, account_id|null (null: no money moves now),
+ *         rate?, rate_period?: "MONTH"|"YEAR", interest_kind?: "SIMPLE"|"COMPOUND", interest_day?, due_date?, note?,
+ *         loan_account_id? (add to this loan), new_loan? (don't offer the same loan) }
+ * 409 same_loan { loan_account_id, name, owed }: an open loan with the same person and terms exists; ask, then
+ * send loan_account_id (add to it) or new_loan: true.
  */
 export function createLoan(body) {
   return request("POST", "/loans", { body });
 }
 
-/** PUT /api/loans/{id} — same full body. 409 loan_has_repayments when the fixed fields change. */
+/** PUT /api/loans/{id} — { name, rate, rate_period, interest_kind, interest_day, due_date, note, opening?, start_date? }. */
 export function updateLoan(id, body) {
   return request("PUT", `/loans/${id}`, { body });
 }
 
-/** DELETE /api/loans/{id} — with its repayments and their interest entries. */
+/** DELETE /api/loans/{id} — with its payments and interest rows. */
 export function deleteLoan(id) {
   return request("DELETE", `/loans/${id}`);
 }
 
-/** GET /api/loans/{id}/split — how a repayment would be used: { interest, principal, left_after, total_due }. */
+/** GET /api/loans/{id}/split — how a payment would be used: { interest, principal, owed_before, left_after }. */
 export function getRepaymentSplit(loanId, amount, date, replacing) {
   return request("GET", `/loans/${loanId}/split`, { query: { amount, date, replacing } });
 }
 
-/** POST /api/loans/{id}/repayments  body: { amount, account_id, date }. Returns the loan. 422 more_than_outstanding, date_too_early. */
-export function addRepayment(loanId, body) {
-  return request("POST", `/loans/${loanId}/repayments`, { body });
+/** POST /api/loans/{id}/payments  body: { amount, account_id, date, kind: "PAYMENT"|"TOPUP", note? }. Returns the loan.
+ * 422 more_than_owed { owed, date }; 409 loan_closed. Change or delete a payment with the transfer calls. */
+export function addLoanPayment(loanId, body) {
+  return request("POST", `/loans/${loanId}/payments`, { body });
 }
 
-/** PUT /api/loans/{id}/repayments/{rid} — the latest repayment only (409 not_latest). */
-export function updateRepayment(loanId, repaymentId, body) {
-  return request("PUT", `/loans/${loanId}/repayments/${repaymentId}`, { body });
+/** POST /api/loans/{id}/close  body: { date } — writes off what is still owed. */
+export function closeLoan(loanId, date) {
+  return request("POST", `/loans/${loanId}/close`, { body: { date } });
 }
 
-/** DELETE /api/loans/{id}/repayments/{rid} — the latest repayment only. Returns the loan. */
-export function deleteRepayment(loanId, repaymentId) {
-  return request("DELETE", `/loans/${loanId}/repayments/${repaymentId}`);
+/** POST /api/loans/{id}/reopen — undoes a close. */
+export function reopenLoan(loanId) {
+  return request("POST", `/loans/${loanId}/reopen`);
+}
+
+/** GET /api/accounts/{id}/statement — { account, range, opening_balance, closing_balance, money_in, money_out, rows, loan }. */
+export function getStatement(accountId, filters = {}) {
+  return request("GET", `/accounts/${accountId}/statement`, { query: filters });
 }
 
 // ---------- voice ----------

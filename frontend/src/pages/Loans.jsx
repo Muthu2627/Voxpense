@@ -10,11 +10,11 @@ import PageLoader from "../components/PageLoader.jsx";
 import useFlashMessage from "../hooks/useFlashMessage.js";
 import { useSession } from "../session/SessionContext.jsx";
 import { formatDate } from "../utils/date.js";
-import { isLent, rateText } from "../utils/loans.js";
+import { closedText, isLent, rateText } from "../utils/loans.js";
 import { formatINR } from "../utils/money.js";
 
-// One loan: who, lent or borrowed, what is still owed today, and when it is due.
-function LoanRow({ loan }) {
+// One loan account: who, lent or borrowed, what is owed today (interest so far included), and when it is due.
+export function LoanRow({ loan }) {
   const { t } = useTranslation();
   const lent = isLent(loan);
   const details = [
@@ -31,14 +31,14 @@ function LoanRow({ loan }) {
         </span>
         <span className="acc-text">
           <span className="acc-name">
-            {loan.person}
+            {loan.name}
             <span className={lent ? "badge badge-income" : "badge badge-expense"}>{t(lent ? "loans.lent" : "loans.borrowed")}</span>
             {loan.overdue && <span className="badge badge-overdue">{t("loans.overdue")}</span>}
           </span>
-          <span className="acc-type">{loan.closed ? t("loans.settledOf", { amount: formatINR(loan.amount) }) : details}</span>
+          <span className="acc-type">{loan.closed ? t("loans.closedOn", { date: formatDate(loan.closed_on) }) : details}</span>
         </span>
         <span className={loan.closed ? "acc-amount muted" : lent ? "acc-amount" : "acc-amount owed"}>
-          {loan.closed ? t("loans.settled") : formatINR(loan.total_due)}
+          {loan.closed ? closedText(loan) : formatINR(loan.total_due)}
         </span>
         <span className="acc-arrow">
           <ChevronRightIcon />

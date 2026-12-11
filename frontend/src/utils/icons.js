@@ -40,6 +40,7 @@ const CATEGORY_COLORS = {
   personal_care: "#db2777",
   gift_donation: "#b91c1c",
   emi_loan_payments: "#b45309",
+  interest_paid: "#9f1239",
   insurance: "#0f766e",
   taxes: "#334155",
   entertainment: "#c026d3",

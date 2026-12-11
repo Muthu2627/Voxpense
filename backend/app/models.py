@@ -64,6 +64,25 @@ class RatePeriod(str, enum.Enum):
     YEAR = "YEAR"  # "12% a year"
 
 
+class InterestKind(str, enum.Enum):
+    SIMPLE = "SIMPLE"  # interest on the loan amount still owed only
+    COMPOUND = "COMPOUND"  # interest on everything owed: loan amount + interest not yet paid
+
+
+class CloseKind(str, enum.Enum):
+    SETTLED = "SETTLED"  # paid back in full
+    WRITTEN_OFF = "WRITTEN_OFF"  # closed with something still owed: lent -> expense, borrowed -> income
+
+
+class AutoEntry(str, enum.Enum):
+    """Entries the app writes itself (Transaction.auto). They are worked out again
+    whenever the loan changes, so they can't be edited by hand."""
+
+    INTEREST = "INTEREST"  # loan interest, or credit card interest (app/cards.py)
+    WRITE_OFF = "WRITE_OFF"
+    LATE_FEE = "LATE_FEE"  # credit card bill not paid by its due date (app/cards.py)
+
+
 class EntrySource(str, enum.Enum):
     AI_SPEECH = "AI_SPEECH"  # spoken into the voice panel
     AI_TEXT = "AI_TEXT"  # typed into the voice panel (e.g. via Wispr Flow)
@@ -211,18 +230,48 @@ class Account(BookScoped, Base):
     bill_day: Mapped[int | None] = mapped_column(Integer)  # credit cards only
     due_day: Mapped[int | None] = mapped_column(Integer)
     autopay: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # credit cards: interest a month on a bill not paid in full is `rate_bp` (350 = 3.5%),
+    # a late fee when not even the minimum is paid by the due date, and the first bill
+    # day those charges count from. See app/cards.py.
+    late_fee_paise: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    charges_from: Mapped[date | None] = mapped_column(Date)
+    # --- loan accounts only (type LOAN). A loan with a person or a bank is an account:
+    # lent money is a positive balance (to come back), borrowed money a negative one.
+    # Money given or received is a transfer; interest is an income (lent) or expense
+    # (borrowed) entry on this account, written by app/loans.py. See that module.
+    loan_direction: Mapped[LoanDirection | None] = mapped_column(_enum(LoanDirection))
+    rate_bp: Mapped[int] = mapped_column(Integer, nullable=False, default=0)  # 200 = 2% per rate_period
+    rate_period: Mapped[RatePeriod | None] = mapped_column(_enum(RatePeriod))
+    interest_kind: Mapped[InterestKind | None] = mapped_column(_enum(InterestKind))
+    interest_day: Mapped[int | None] = mapped_column(Integer)  # day of the month interest is added; None: the start day
+    start_date: Mapped[date | None] = mapped_column(Date)
+    loan_due: Mapped[date | None] = mapped_column(Date)
+    closed_on: Mapped[date | None] = mapped_column(Date)  # inactive from this day (any account type)
+    close_kind: Mapped[CloseKind | None] = mapped_column(_enum(CloseKind))
+    note: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     # Words the parser matches against the spoken sentence, e.g. ["cash", "கையில"].
     keywords: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )
 
     transactions: Mapped[list[Transaction]] = relationship(back_populates="account")
+    creator: Mapped[User | None] = relationship()
 
     @property
     def is_owed(self) -> bool:
-        return self.type in OWED_TYPES
+        """Credit cards and borrowed loans: the balance is money owed (zero or below)."""
+        return self.type in OWED_TYPES and self.loan_direction != LoanDirection.LENT
+
+    @property
+    def is_loan(self) -> bool:
+        return self.type == AccountType.LOAN
+
+    @property
+    def is_closed(self) -> bool:
+        return self.closed_on is not None
 
 
 # Unique account name within a book, ignoring case ("Cash" and "cash" are the same account).
@@ -264,6 +313,8 @@ class Transaction(BookScoped, Base):
     source: Mapped[EntrySource] = mapped_column(_enum(EntrySource), nullable=False, default=EntrySource.FORM)
     # The voice request that produced this entry, if any (for the usage log).
     ai_request_id: Mapped[int | None] = mapped_column(ForeignKey("ai_requests.id", ondelete="SET NULL"))
+    # Set on entries the app writes itself (loan interest, a write-off); None for everything a person adds.
+    auto: Mapped[AutoEntry | None] = mapped_column(_enum(AutoEntry))
     # Who added it (shown as "added by" in a shared book). Set when the row is saved.
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
@@ -344,57 +395,4 @@ class Transfer(BookScoped, Base):
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )
 
-    creator: Mapped[User | None] = relationship()
-
-
-class Loan(BookScoped, Base):
-    """Money lent to, or borrowed from, a person. The loan amount moves the balance of
-    `account_id` when it starts; it is never spending or income. Only interest is."""
-
-    __tablename__ = "loans"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    direction: Mapped[LoanDirection] = mapped_column(_enum(LoanDirection), nullable=False)
-    person_name: Mapped[str] = mapped_column(String(60), nullable=False)
-    principal_paise: Mapped[int] = mapped_column(Integer, nullable=False)
-    start_date: Mapped[date] = mapped_column(Date, nullable=False)
-    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id", ondelete="RESTRICT"), nullable=False, index=True)
-    # Simple interest in basis points per period: 200 = 2%. 0 = no interest.
-    rate_bp: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    rate_period: Mapped[RatePeriod] = mapped_column(_enum(RatePeriod), nullable=False, default=RatePeriod.MONTH)
-    due_date: Mapped[date | None] = mapped_column(Date)
-    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # set when fully repaid
-    note: Mapped[str] = mapped_column(String(200), nullable=False, default="")
-    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
-    )
-
-    creator: Mapped[User | None] = relationship()
-    repayments: Mapped[list[LoanRepayment]] = relationship(
-        back_populates="loan", order_by="(LoanRepayment.date, LoanRepayment.id)"
-    )
-
-
-class LoanRepayment(BookScoped, Base):
-    """One payment against a loan. It clears the interest due first, then the loan
-    amount; the split is worked out when it is saved and stored here."""
-
-    __tablename__ = "loan_repayments"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    loan_id: Mapped[int] = mapped_column(ForeignKey("loans.id", ondelete="CASCADE"), nullable=False, index=True)
-    date: Mapped[date] = mapped_column(Date, nullable=False)
-    amount_paise: Mapped[int] = mapped_column(Integer, nullable=False)
-    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id", ondelete="RESTRICT"), nullable=False, index=True)
-    principal_paise: Mapped[int] = mapped_column(Integer, nullable=False)
-    interest_paise: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    # The interest part is saved as a normal entry (income when lent, expense when
-    # borrowed), so the totals count it. This points at that entry.
-    interest_transaction_id: Mapped[int | None] = mapped_column(ForeignKey("transactions.id", ondelete="SET NULL"))
-    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
-
-    loan: Mapped[Loan] = relationship(back_populates="repayments")
     creator: Mapped[User | None] = relationship()

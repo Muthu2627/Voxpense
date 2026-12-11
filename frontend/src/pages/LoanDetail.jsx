@@ -1,49 +1,55 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { Link, useNavigate, useParams } from "react-router-dom";
-import { addRepayment, deleteLoan, deleteRepayment, getLoan, getMeta, getRepaymentSplit, updateRepayment } from "../api/index.js";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { addLoanPayment, closeLoan, deleteLoan, getLoan, getMeta, getRepaymentSplit, reopenLoan } from "../api/index.js";
 import Alert from "../components/Alert.jsx";
 import ConfirmDialog from "../components/ConfirmDialog.jsx";
 import DatePicker from "../components/DatePicker.jsx";
 import Dropdown from "../components/Dropdown.jsx";
 import PageLoader from "../components/PageLoader.jsx";
 import Required from "../components/Required.jsx";
+import Statement from "../components/Statement.jsx";
 import useFlashMessage from "../hooks/useFlashMessage.js";
 import { useSession } from "../session/SessionContext.jsx";
-import { accountLabel, accountName } from "../utils/accounts.js";
+import { accountLabel, forEntries } from "../utils/accounts.js";
 import { formatDate, todayISO } from "../utils/date.js";
 import { errorMessage } from "../utils/errors.js";
 import { accountIcon } from "../utils/icons.js";
-import { isLent, rateText } from "../utils/loans.js";
+import { closedText, isLent, rateText } from "../utils/loans.js";
 import { cleanAmount, formatINR } from "../utils/money.js";
 
-// One loan (/accounts/loans/:id): where it stands today, its repayments, and a
-// form to record a repayment. A repayment pays the interest due first, then the
-// loan amount; the form shows that split before saving. Only the latest
-// repayment can be changed or deleted.
+// One loan (/accounts/loans/:id). A loan is an account: this page shows what is
+// owed today, a form for money paid back (or more lent / borrowed), close /
+// reopen, and the account's statement with every payment's split and the
+// interest rows the app adds. A payment can be back-dated, changed or deleted
+// (from the statement, as a transfer): the interest is worked out again.
+// The voice panel can open it with a payment filled in (location.state.prefill).
 export default function LoanDetail() {
   const { id } = useParams();
   const loanId = Number(id);
   const navigate = useNavigate();
+  const location = useLocation();
   const { t } = useTranslation();
-  const { can, shared } = useSession();
+  const { can } = useSession();
   const [flash, clearFlash] = useFlashMessage();
 
   const [meta, setMeta] = useState(null);
   const [loan, setLoan] = useState(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [missing, setMissing] = useState(false);
+  const [reload, setReload] = useState(0); // bumps the statement after a change
 
+  const [kind, setKind] = useState("PAYMENT"); // or "TOPUP"
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(todayISO);
   const [accountId, setAccountId] = useState("");
-  const [editingRep, setEditingRep] = useState(null); // the repayment being changed
-  const [split, setSplit] = useState(null); // { interest, principal, left_after, total_due } for what is typed
+  const [split, setSplit] = useState(null); // { interest, principal, owed_before, left_after } for what is typed
   const [errors, setErrors] = useState({});
   const [failure, setFailure] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState("");
-  const [confirm, setConfirm] = useState(null); // "loan" | a repayment
+  const [confirm, setConfirm] = useState(null); // "delete" | "close"
+  const [closeDate, setCloseDate] = useState(todayISO);
 
   const amountRef = useRef(null);
 
@@ -53,39 +59,46 @@ export default function LoanDetail() {
       .then(([data, found]) => {
         if (cancelled) return;
         if (found === "missing") setMissing(true);
-        else {
-          setLoan(found);
-          setAccountId(String(found.account_id));
-        }
+        else setLoan(found);
         setMeta(data);
+        const prefill = location.state?.prefill;
+        if (prefill?.amount) setAmount(String(prefill.amount));
+        if (prefill?.kind) setKind(prefill.kind);
+        if (prefill?.date) setDate(prefill.date);
+        setAccountId(String(prefill?.account_id ?? data.default_account_id ?? ""));
       })
       .catch(() => !cancelled && setLoadFailed(true));
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loanId]);
 
-  // Show how the typed amount would be used, a moment after typing stops.
-  const value = Number(amount);
-  const hasInterest = Boolean(loan?.rate);
+  // How the typed payment would be used, before it is saved
   useEffect(() => {
-    setSplit(null);
-    if (!loan || !hasInterest || !(value > 0)) return undefined;
+    const value = Number(amount);
+    if (kind !== "PAYMENT" || !(value > 0) || !loan || loan.closed) {
+      setSplit(null);
+      return undefined;
+    }
     let cancelled = false;
     const timer = setTimeout(() => {
-      getRepaymentSplit(loanId, value, date, editingRep?.id)
+      getRepaymentSplit(loanId, value, date)
         .then((result) => !cancelled && setSplit(result))
-        .catch(() => {}); // too much, or a bad date: saving says why
-    }, 300);
+        .catch(() => !cancelled && setSplit(null));
+    }, 250);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [loan, loanId, hasInterest, value, date, editingRep]);
+  }, [amount, date, kind, loanId, loan]);
+
+  const accountsById = useMemo(() => new Map((meta?.accounts ?? []).map((a) => [a.id, a])), [meta]);
+  const categoriesById = useMemo(() => new Map((meta?.categories ?? []).map((c) => [c.id, c])), [meta]);
 
   if (loadFailed) return <Alert kind="error">{t("loans.loadFailed")}</Alert>;
   if (!meta) return <PageLoader />;
-  if (missing) {
+  if (missing || !loan) {
     return (
       <div className="page">
         <Alert kind="error">{t("loans.missing")}</Alert>
@@ -97,52 +110,55 @@ export default function LoanDetail() {
   }
 
   const lent = isLent(loan);
-  const accountsById = new Map(meta.accounts.map((a) => [a.id, a]));
-  const accountOptions = meta.accounts.map((a) => ({ value: String(a.id), label: accountLabel(a), ...accountIcon(a) }));
-  const errorList = [errors.amount, errors.date, failure].filter(Boolean);
+  const hasInterest = loan.rate > 0;
+  const accountOptions = meta.accounts.filter(forEntries).map((a) => ({ value: String(a.id), label: accountLabel(a), ...accountIcon(a) }));
+  const errorList = [errors.amount, errors.account, failure].filter(Boolean);
+  const facts = [
+    [t("loans.interest"), rateText(loan)],
+    loan.interest_day && [t("loans.interestDay"), String(loan.interest_day)],
+    [t("loans.date"), loan.start_date ? formatDate(loan.start_date) : "—"],
+    [t("loans.dueDate"), loan.due_date ? formatDate(loan.due_date) : t("loans.noDueDate")],
+    [t(lent ? "loans.givenTotal" : "loans.borrowedTotal"), formatINR(loan.given_total)],
+    [t("loans.repaidSoFar"), formatINR(loan.repaid_total)],
+    hasInterest && [t("loans.interestSoFar"), formatINR(loan.interest_total)],
+    loan.closed && [closedText(loan), formatDate(loan.closed_on)],
+    loan.note && [t("entry.note"), loan.note],
+    loan.created_by && [t("loans.addedBy"), loan.created_by.name],
+  ].filter(Boolean);
 
-  function resetForm() {
+  function after(updated, text) {
+    setLoan(updated);
+    setMessage(text);
+    setReload((n) => n + 1);
     setAmount("");
-    setDate(todayISO());
-    setEditingRep(null);
-    setErrors({});
-  }
-
-  function startEdit(rep) {
-    setEditingRep(rep);
-    setAmount(String(rep.amount));
-    setDate(rep.date);
-    setAccountId(String(rep.account_id));
+    setSplit(null);
     setErrors({});
     setFailure("");
-    amountRef.current?.focus();
   }
 
-  async function saveRepayment(event) {
+  async function savePayment(event) {
     event.preventDefault();
-    setFailure("");
     setMessage("");
-    if (!(value > 0)) {
-      setErrors({ amount: t("entry.needAmount") });
+    const value = Number(amount);
+    const found = {};
+    if (!(value > 0)) found.amount = t("entry.needAmount");
+    if (!accountId) found.account = t("entry.needAccount");
+    setErrors(found);
+    if (Object.keys(found).length) {
       amountRef.current?.focus();
       return;
     }
-    setErrors({});
-    const body = { amount: value, account_id: Number(accountId), date };
-    setBusy("repay");
+    setBusy("pay");
     try {
-      const updated = editingRep ? await updateRepayment(loanId, editingRep.id, body) : await addRepayment(loanId, body);
-      setLoan(updated);
-      resetForm();
-      setMessage(t(updated.closed ? "loans.repaidAll" : "loans.repaymentSaved", { amount: formatINR(value) }));
+      const updated = await addLoanPayment(loanId, { amount: value, account_id: Number(accountId), date, kind });
+      const key = kind === "TOPUP" ? "loans.toppedUp" : updated.closed ? "loans.paidAll" : "loans.paymentSaved";
+      after(updated, t(key, { amount: formatINR(value), name: updated.name }));
     } catch (error) {
-      if (["more_than_outstanding", "not_enough_balance", "more_than_due"].includes(error.code)) {
-        setErrors({ amount: errorMessage(error, "loans.repayFailed") });
+      if (["more_than_owed", "not_enough_balance", "more_than_due"].includes(error.code)) {
+        setErrors({ amount: errorMessage(error, "loans.payFailed") });
         amountRef.current?.focus();
-      } else if (error.field === "date") {
-        setErrors({ date: errorMessage(error, "loans.repayFailed") });
       } else {
-        setFailure(errorMessage(error, "loans.repayFailed"));
+        setFailure(errorMessage(error, "loans.payFailed"));
       }
     } finally {
       setBusy("");
@@ -150,37 +166,38 @@ export default function LoanDetail() {
   }
 
   async function confirmed() {
-    setBusy("delete");
+    setBusy(confirm);
     try {
-      if (confirm === "loan") {
+      if (confirm === "delete") {
         await deleteLoan(loanId);
-        navigate("/accounts/loans", { state: { message: t("loans.deleted", { person: loan.person }) } });
+        navigate("/accounts/loans", { state: { message: t("loans.deleted", { name: loan.name }) } });
         return;
       }
-      setLoan(await deleteRepayment(loanId, confirm.id));
-      if (editingRep?.id === confirm.id) resetForm();
-      setMessage(t("loans.repaymentDeleted", { amount: formatINR(confirm.amount) }));
+      const updated = await closeLoan(loanId, closeDate);
       setConfirm(null);
+      after(updated, t("loans.closedDone", { name: updated.name }));
     } catch (error) {
       setConfirm(null);
-      setFailure(errorMessage(error, "loans.deleteFailed"));
+      setFailure(errorMessage(error, confirm === "delete" ? "loans.deleteFailed" : "loans.saveFailed"));
     } finally {
       setBusy("");
     }
   }
 
-  const facts = [
-    [t("loans.amount"), formatINR(loan.amount)],
-    [t("loans.repaidSoFar"), formatINR(loan.repaid)],
-    hasInterest && [t("loans.interest"), rateText(loan)],
-    hasInterest && [t("loans.interestSoFar"), formatINR(loan.interest_total)],
-    [t("loans.date"), formatDate(loan.date)],
-    [t("loans.dueDate"), loan.due_date ? formatDate(loan.due_date) : t("loans.noDueDate")],
-    [t(lent ? "loans.paidFrom" : "loans.receivedIn"), accountName(accountsById.get(loan.account_id)) || "—"],
-    loan.note && [t("entry.note"), loan.note],
-    shared && loan.created_by && [t("loans.addedBy"), loan.created_by.name],
-  ].filter(Boolean);
+  async function reopen() {
+    setBusy("reopen");
+    try {
+      const updated = await reopenLoan(loanId);
+      after(updated, t("loans.reopened", { name: updated.name }));
+    } catch (error) {
+      setFailure(errorMessage(error, "loans.saveFailed"));
+    } finally {
+      setBusy("");
+    }
+  }
 
+  const canPay = can.write && loan.close_kind !== "WRITTEN_OFF";
+  const owedToday = loan.total_due;
   return (
     <div className="page">
       {(flash || message) && (
@@ -212,30 +229,35 @@ export default function LoanDetail() {
 
       <section className="card" aria-labelledby="loan-title">
         <h2 id="loan-title" className="loan-title">
-          {loan.person}
+          {loan.name}
           <span className={lent ? "badge badge-income" : "badge badge-expense"}>{t(lent ? "loans.lent" : "loans.borrowed")}</span>
-          {loan.closed && <span className="badge">{t("loans.settled")}</span>}
+          {loan.closed && <span className="badge">{closedText(loan)}</span>}
           {loan.overdue && <span className="badge badge-overdue">{t("loans.overdueDays", { count: loan.days_overdue })}</span>}
         </h2>
 
         <div className={hasInterest ? "totals" : "totals single"}>
           <div>
-            <span>{t(lent ? "loans.toGetToday" : "loans.toGiveToday")}</span>
-            <strong className={lent ? "pos" : "neg"}>{formatINR(loan.total_due)}</strong>
+            <span>{t(lent ? "loans.toGet" : "loans.toGive")}</span>
+            <strong className={lent ? "pos" : "neg"}>{formatINR(owedToday)}</strong>
           </div>
           {hasInterest && (
             <>
               <div>
-                <span>{t("loans.loanLeft")}</span>
-                <strong>{formatINR(loan.principal_left)}</strong>
+                <span>{t("loans.principal")}</span>
+                <strong>{formatINR(loan.principal)}</strong>
               </div>
               <div>
-                <span>{t("loans.interestDue")}</span>
-                <strong>{formatINR(loan.interest_due)}</strong>
+                <span>{t("loans.interestUnpaid")}</span>
+                <strong>{formatINR(loan.interest_unpaid + loan.interest_pending)}</strong>
               </div>
             </>
           )}
         </div>
+        {loan.interest_pending > 0 && (
+          <p className="muted small">
+            {t("loans.interestPending")}: {formatINR(loan.interest_pending)} · {t("loans.pendingHint")}
+          </p>
+        )}
 
         <dl className="kv">
           {facts.map(([label, text]) => (
@@ -251,16 +273,37 @@ export default function LoanDetail() {
             <Link to={`/accounts/loans/${loan.id}/edit`} className="btn btn-ghost">
               {t("loans.edit")}
             </Link>
-            <button type="button" className="btn btn-danger" disabled={Boolean(busy)} onClick={() => setConfirm("loan")}>
+            {loan.close_kind === "WRITTEN_OFF" ? (
+              <button type="button" className="btn btn-ghost" disabled={Boolean(busy)} onClick={reopen}>
+                {t("loans.reopen")}
+              </button>
+            ) : (
+              !loan.closed && (
+                <button type="button" className="btn btn-ghost" disabled={Boolean(busy)} onClick={() => setConfirm("close")}>
+                  {t("loans.closeLoan")}
+                </button>
+              )
+            )}
+            <button type="button" className="btn btn-danger" disabled={Boolean(busy)} onClick={() => setConfirm("delete")}>
               {t("common.delete")}
             </button>
           </div>
         )}
       </section>
 
-      {can.write && (!loan.closed || editingRep) && (
-        <form className="card form" noValidate onSubmit={saveRepayment} aria-labelledby="repay-title">
-          <h2 id="repay-title">{t(editingRep ? "loans.editRepayment" : lent ? "loans.gotBack" : "loans.gaveBack")}</h2>
+      {canPay && (
+        <form className="card form" noValidate onSubmit={savePayment} aria-labelledby="pay-title">
+          <h2 id="pay-title">{t(kind === "TOPUP" ? (lent ? "loans.lendMore" : "loans.borrowMore") : lent ? "loans.gotBack" : "loans.gaveBack")}</h2>
+          <div className="seg seg-small" role="group" aria-labelledby="pay-title">
+            {[
+              ["PAYMENT", "loans.payment"],
+              ["TOPUP", lent ? "loans.lendMore" : "loans.borrowMore"],
+            ].map(([value, key]) => (
+              <button key={value} type="button" aria-pressed={kind === value} disabled={value === "PAYMENT" && loan.closed} onClick={() => setKind(value)}>
+                {t(key)}
+              </button>
+            ))}
+          </div>
           <div className="form-grid">
             <div className="field">
               <label htmlFor="r-amount">
@@ -284,9 +327,9 @@ export default function LoanDetail() {
                   }}
                 />
               </div>
-              {!editingRep && (
-                <button type="button" className="link" onClick={() => setAmount(String(loan.total_due))}>
-                  {t("loans.payAll", { amount: formatINR(loan.total_due) })}
+              {kind === "PAYMENT" && owedToday > 0 && (
+                <button type="button" className="link" onClick={() => setAmount(String(owedToday))}>
+                  {t("loans.payAll", { amount: formatINR(owedToday) })}
                 </button>
               )}
             </div>
@@ -300,9 +343,17 @@ export default function LoanDetail() {
 
             <div className="field">
               <label id="r-account-label" htmlFor="r-account">
-                {t(lent ? "loans.receivedIn" : "loans.paidFrom")} <Required />
+                {t((kind === "PAYMENT") === lent ? "loans.receivedIn" : "loans.paidFrom")} <Required />
               </label>
-              <Dropdown id="r-account" labelId="r-account-label" value={accountId} onChange={setAccountId} options={accountOptions} required />
+              <Dropdown
+                id="r-account"
+                labelId="r-account-label"
+                value={accountId}
+                onChange={setAccountId}
+                options={accountOptions}
+                invalid={Boolean(errors.account)}
+                required
+              />
             </div>
           </div>
 
@@ -316,57 +367,13 @@ export default function LoanDetail() {
             )}
           </p>
 
-          <div className={editingRep ? "btn-row" : "btn-row single"}>
-            {editingRep && (
-              <button type="button" className="btn btn-ghost" onClick={resetForm}>
-                {t("common.cancel")}
-              </button>
-            )}
-            <button type="submit" className="btn btn-primary" disabled={Boolean(busy)}>
-              {busy === "repay" ? t("common.saving") : editingRep ? t("common.saveChanges") : t("loans.saveRepayment")}
-            </button>
-          </div>
+          <button type="submit" className="btn btn-primary" disabled={Boolean(busy)}>
+            {busy === "pay" ? t("common.saving") : t("loans.savePayment")}
+          </button>
         </form>
       )}
 
-      <section className="section" aria-labelledby="reps-title">
-        <h2 id="reps-title">{t("loans.repayments")}</h2>
-        {loan.repayments.length === 0 ? (
-          <p className="empty">{t("loans.noRepayments")}</p>
-        ) : (
-          <ul className="acc-list">
-            {loan.repayments.map((rep) => {
-              const details = [
-                accountName(accountsById.get(rep.account_id)),
-                rep.interest > 0 && t("loans.splitShort", { principal: formatINR(rep.principal), interest: formatINR(rep.interest) }),
-                shared && rep.created_by && t("entries.addedBy", { name: rep.created_by.name }),
-              ]
-                .filter(Boolean)
-                .join(" · ");
-              return (
-                <li key={rep.id} className="acc-row plain rep-row">
-                  <span className="acc-text">
-                    <span className="acc-name">{formatDate(rep.date)}</span>
-                    <span className="acc-type">{details}</span>
-                  </span>
-                  <span className="acc-amount">{formatINR(rep.amount)}</span>
-                  {rep.is_latest && can.edit(rep) && (
-                    <span className="row-actions">
-                      <button type="button" className="btn btn-small btn-ghost" disabled={Boolean(busy)} onClick={() => startEdit(rep)}>
-                        {t("loans.change")}
-                      </button>
-                      <button type="button" className="btn btn-small btn-danger" disabled={Boolean(busy)} onClick={() => setConfirm(rep)}>
-                        {t("common.delete")}
-                      </button>
-                    </span>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        {loan.repayments.length > 1 && <p className="muted small">{t("loans.latestOnly")}</p>}
-      </section>
+      <Statement accountId={loan.id} accountsById={accountsById} categoriesById={categoriesById} reloadKey={reload} />
 
       <Link to="/accounts/loans" className="btn btn-ghost">
         {t("loans.backToLoans")}
@@ -374,15 +381,30 @@ export default function LoanDetail() {
 
       <ConfirmDialog
         open={Boolean(confirm)}
-        title={confirm === "loan" ? t("loans.deleteTitle") : t("loans.deleteRepaymentTitle")}
-        busy={busy === "delete"}
+        title={confirm === "close" ? t("loans.closeTitle") : t("loans.deleteTitle")}
+        confirmLabel={confirm === "close" ? t("loans.closeLoan") : undefined}
+        tone={confirm === "close" ? "primary" : "danger"}
+        busy={busy === "delete" || busy === "close"}
         onConfirm={confirmed}
         onCancel={() => setConfirm(null)}
       >
-        {confirm === "loan" ? (
-          <Trans i18nKey="loans.deleteText" values={{ person: loan.person, amount: formatINR(loan.amount) }} components={{ b: <strong /> }} />
-        ) : (
-          confirm && <Trans i18nKey="loans.deleteRepaymentText" values={{ amount: formatINR(confirm.amount) }} components={{ b: <strong /> }} />
+        {confirm === "delete" && <Trans i18nKey="loans.deleteText" values={{ name: loan.name }} components={{ b: <strong /> }} />}
+        {confirm === "close" && (
+          <>
+            <p>
+              <Trans
+                i18nKey="loans.closeText"
+                values={{ owed: formatINR(owedToday), effect: t(lent ? "loans.closeEffectLent" : "loans.closeEffectBorrowed") }}
+                components={{ b: <strong /> }}
+              />
+            </p>
+            <div className="field">
+              <label id="c-date-label" htmlFor="c-date">
+                {t("loans.closeDate")}
+              </label>
+              <DatePicker id="c-date" labelId="c-date-label" value={closeDate} onChange={setCloseDate} max={todayISO()} />
+            </div>
+          </>
         )}
       </ConfirmDialog>
     </div>
