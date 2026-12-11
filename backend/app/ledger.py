@@ -13,7 +13,7 @@ from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from .errors import ApiError
-from .models import Account, AccountType, EntryKind, Loan, LoanDirection, LoanRepayment, Transaction, Transfer
+from .models import Account, AccountType, EntryKind, Transaction, Transfer
 from .schemas import AccountOut, rupees
 
 # +amount for income, -amount for expense: the signed movement of one entry.
@@ -26,13 +26,10 @@ SIGNED_AMOUNT = case(
 def balances_paise(db: Session) -> dict[int, int]:
     """Balance today for every account, in paise:
 
-        opening + income - expense
-        + transfers in - transfers out
-        - money lent + money borrowed            (when a loan starts)
-        + lent money that came back - borrowed money given back   (loan amount only)
+        opening + income - expense + transfers in - transfers out
 
-    The interest part of a repayment is a normal income / expense entry, so it is
-    already in the first line.
+    A loan account is no different: money lent / borrowed and paid back are transfers,
+    and its interest is income or expense on it (app/loans.py writes those rows).
     """
     movement: dict[int, int] = {}
 
@@ -46,15 +43,6 @@ def balances_paise(db: Session) -> dict[int, int]:
         db.execute(select(Transfer.from_account_id, func.sum(Transfer.amount_paise)).group_by(Transfer.from_account_id)).all(),
         -1,
     )
-    lent = case((Loan.direction == LoanDirection.LENT, -Loan.principal_paise), else_=Loan.principal_paise)
-    add(db.execute(select(Loan.account_id, func.sum(lent)).group_by(Loan.account_id)).all())
-    # Loan.direction is selected (not only used in a CASE) so the book filter covers both tables.
-    for account_id, direction, total in db.execute(
-        select(LoanRepayment.account_id, Loan.direction, func.sum(LoanRepayment.principal_paise))
-        .join(Loan, Loan.id == LoanRepayment.loan_id)
-        .group_by(LoanRepayment.account_id, Loan.direction)
-    ).all():
-        add([(account_id, total)], 1 if direction == LoanDirection.LENT else -1)
     accounts = db.scalars(select(Account)).all()
     return {a.id: a.opening_paise + movement.get(a.id, 0) for a in accounts}
 
@@ -81,8 +69,8 @@ def check_changes(
             before[account_id] -= delta
     for account_id, delta in net.items():
         account = db.get(Account, account_id)
-        if account is None:
-            continue
+        if account is None or account.is_loan:
+            continue  # a loan is checked by replaying it, date by date (app/loans.py)
         after = before[account_id] + delta
         # only refuse when this makes it worse than what is saved now
         if not account.is_owed and after < 0 and after < saved[account_id]:
@@ -143,7 +131,7 @@ def card_due(account: Account, balance_paise: int, today: date | None = None) ->
 
     The card's bill comes on `bill_day` and is to be paid by `due_day`. From the day
     after the due day until the next bill (ten days when no bill day is set), money
-    still owed on a card that is not on auto-pay is overdue, and the date shown is the
+    still owed on the card is overdue, and the date shown is the
     one that passed. Otherwise the date is the next due day. A day past the month's end
     (31 in a 30-day month) means the last day.
     """
@@ -169,14 +157,28 @@ def card_due(account: Account, balance_paise: int, today: date | None = None) ->
             next_bill = on(*shift(last, 1), account.bill_day)
     else:
         next_bill = last + timedelta(days=11)
-    if balance_paise < 0 and not account.autopay and last < today < next_bill:
+    if balance_paise < 0 and last < today < next_bill:
         return last, True
     return upcoming, False
 
 
-def account_out(account: Account, balance_paise: int) -> AccountOut:
-    """Build the API shape for one account, converting paise to rupees."""
+def card_state(db: Session | None, account: Account, balance_paise: int):
+    """(due date to show, overdue?, current bill or None) for any account. A card with a
+    bill day and a due day goes by its bills (app/cards.py); otherwise by card_due."""
+    from . import cards
+
+    if db is not None and cards.has_bills(account):
+        return cards.status(db, account, balance_paise)
     due_date, overdue = card_due(account, balance_paise)
+    return due_date, overdue, None
+
+
+def account_out(account: Account, balance_paise: int, db: Session | None = None) -> AccountOut:
+    """Build the API shape for one account, converting paise to rupees."""
+    from .schemas import CardBillOut
+
+    due_date, overdue, bill = card_state(db, account, balance_paise)
+    is_card = account.type == AccountType.CREDIT_CARD
     return AccountOut(
         id=account.id,
         name=account.name,
@@ -187,17 +189,25 @@ def account_out(account: Account, balance_paise: int) -> AccountOut:
         is_default=account.is_default,
         bill_day=account.bill_day,
         due_day=account.due_day,
-        autopay=account.autopay,
         due_date=due_date,
         overdue=overdue,
+        card_rate=account.rate_bp / 100 if is_card else 0,
+        late_fee=rupees(account.late_fee_paise or 0) if is_card else 0,
+        charges_from=account.charges_from if is_card else None,
+        bill=CardBillOut(date=bill.date, due_date=bill.due_date, next_bill=bill.next_bill, amount=rupees(bill.amount),
+                         min_due=rupees(bill.min_due), paid=rupees(min(bill.paid, bill.amount)),
+                         unpaid=rupees(bill.unpaid)) if bill else None,
         keywords=list(account.keywords or []),
+        loan_direction=(account.loan_direction.value if account.loan_direction else "BORROWED") if account.is_loan else None,
+        closed=account.is_closed,
+        closed_on=account.closed_on,
     )
 
 
 def accounts_with_balances(db: Session) -> list[AccountOut]:
     bal = balances_paise(db)
     accounts = db.scalars(select(Account).order_by(Account.id)).all()
-    return [account_out(a, bal[a.id]) for a in accounts]
+    return [account_out(a, bal[a.id], db) for a in accounts]
 
 
 # --- periods -----------------------------------------------------------------

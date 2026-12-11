@@ -49,7 +49,7 @@ def test_same_names_are_fine_in_two_books(client, other):
     # ...but still unique inside one book
     assert other.post("/api/accounts", json={"name": "canara bank", "type": "BANK"}).json()["code"] == "duplicate_name"
     keys = lambda c: sorted(x["key"] for x in c.get("/api/meta").json()["categories"])  # noqa: E731
-    assert keys(client) == keys(other) and len(keys(other)) == 30
+    assert keys(client) == keys(other) and len(keys(other)) == 31
 
 
 def test_sample_data_only_fills_the_callers_book(client, other):

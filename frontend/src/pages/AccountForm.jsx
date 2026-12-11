@@ -12,6 +12,7 @@ import { ACCOUNT_TYPES, accountName, accountTypeName, isOwedType } from "../util
 import { errorMessage } from "../utils/errors.js";
 import { accountIcon } from "../utils/icons.js";
 import { cleanAmount, formatINR } from "../utils/money.js";
+import LoanForm from "./LoanForm.jsx";
 
 // Add account (/accounts/new) and edit account (/accounts/:id/edit).
 export default function AccountForm() {
@@ -22,12 +23,13 @@ export default function AccountForm() {
   const { t } = useTranslation();
   const { can } = useSession();
 
-  // Loan and Investment are listed but can't be chosen yet.
+  // Investment is listed but can't be chosen yet. Loan shows the loan's own fields (lent /
+  // borrowed, amount, interest...); an account can't be changed into a loan.
   const typeOptions = ACCOUNT_TYPES.map((type) => ({
     value: type.value,
     label: accountTypeName(type.value),
     ...accountIcon({ type: type.value }),
-    disabled: Boolean(type.comingSoon),
+    disabled: Boolean(type.comingSoon || (type.loanFields && editing)),
     badge: type.comingSoon ? t("common.comingSoon") : undefined,
   }));
 
@@ -41,7 +43,9 @@ export default function AccountForm() {
   // credit card only: day of the month the bill comes and the day it must be paid by
   const [billDay, setBillDay] = useState("");
   const [dueDay, setDueDay] = useState("");
-  const [autopay, setAutopay] = useState(false);
+  // credit card only: % a month on a bill not paid in full, and the late fee (app/cards.py)
+  const [cardRate, setCardRate] = useState("");
+  const [lateFee, setLateFee] = useState("");
 
   const [errors, setErrors] = useState({}); // one message per mandatory field that is wrong
   const [saveError, setSaveError] = useState("");
@@ -70,7 +74,8 @@ export default function AccountForm() {
           setIsDefault(current.is_default);
           setBillDay(current.bill_day ? String(current.bill_day) : "");
           setDueDay(current.due_day ? String(current.due_day) : "");
-          setAutopay(Boolean(current.autopay));
+          setCardRate(current.card_rate ? String(current.card_rate) : "");
+          setLateFee(current.late_fee ? String(current.late_fee) : "");
         }
       })
       .catch(() => !cancelled && setLoadFailed(true));
@@ -79,7 +84,7 @@ export default function AccountForm() {
     };
   }, [editing, accountId]);
 
-  const errorList = [errors.name, errors.type, saveError].filter(Boolean);
+  const errorList = [errors.name, errors.type, errors.charges, saveError].filter(Boolean);
 
   function clearErrors() {
     setErrors({});
@@ -111,6 +116,10 @@ export default function AccountForm() {
     else if (accounts.some((a) => a.id !== accountId && a.name.trim().toLowerCase() === trimmed.toLowerCase()))
       found.name = t("accountForm.nameTaken");
     if (!type) found.type = t("accountForm.needType");
+    const isCard = type === "CREDIT_CARD";
+    const charges = isCard && (Number(cardRate) > 0 || Number(lateFee) > 0);
+    if (charges && !(billDay && dueDay)) found.charges = t("accountForm.needBillDays");
+    else if (isCard && Number(cardRate) > 10) found.charges = t("accountForm.rateTooHigh");
     setErrors(found);
 
     const firstWrong = found.name ? nameRef : found.type ? typeRef : null;
@@ -118,8 +127,9 @@ export default function AccountForm() {
       firstWrong.current?.focus();
       return;
     }
+    if (found.charges) return;
 
-    // The server keeps the bill day, due day and auto-pay only for a credit card.
+    // The server keeps the bill day, due day and charges only for a credit card.
     const body = {
       name: trimmed,
       type,
@@ -127,7 +137,8 @@ export default function AccountForm() {
       is_default: isDefault,
       bill_day: Number(billDay) || null,
       due_day: Number(dueDay) || null,
-      autopay,
+      card_rate: isCard ? Number(cardRate) || 0 : 0,
+      late_fee: isCard ? Number(lateFee) || 0 : 0,
     };
 
     setBusy("save");
@@ -202,6 +213,30 @@ export default function AccountForm() {
     ...Array.from({ length: 31 }, (_, i) => ({ value: String(i + 1), label: t("accountForm.day", { day: i + 1 }) })),
   ];
 
+  const typeField = (
+    <div className="field">
+      <label id="a-type-label" htmlFor="a-type">
+        {t("accountForm.type")} <Required />
+      </label>
+      <Dropdown
+        id="a-type"
+        labelId="a-type-label"
+        ref={typeRef}
+        value={type}
+        onChange={changeType}
+        options={typeOptions}
+        placeholder={t("accountForm.chooseType")}
+        required
+        invalid={Boolean(errors.type)}
+      />
+    </div>
+  );
+
+  // A loan account: the same Name and Type at the top, then the loan's own fields
+  if (!editing && ACCOUNT_TYPES.find((option) => option.value === type)?.loanFields) {
+    return <LoanForm accountMode={{ name, setName, typeField, back: "/accounts" }} />;
+  }
+
   const amountLabel = owed
     ? editing
       ? t("accountForm.openingOwed")
@@ -251,22 +286,7 @@ export default function AccountForm() {
           />
         </div>
 
-        <div className="field">
-          <label id="a-type-label" htmlFor="a-type">
-            {t("accountForm.type")} <Required />
-          </label>
-          <Dropdown
-            id="a-type"
-            labelId="a-type-label"
-            ref={typeRef}
-            value={type}
-            onChange={changeType}
-            options={typeOptions}
-            placeholder={t("accountForm.chooseType")}
-            required
-            invalid={Boolean(errors.type)}
-          />
-        </div>
+        {typeField}
       </div>
 
       <div className="field">
@@ -306,10 +326,47 @@ export default function AccountForm() {
             ))}
           </div>
           <small className="muted small">{t("accountForm.cardHint")}</small>
-          <label className="check">
-            <input type="checkbox" checked={autopay} onChange={(e) => setAutopay(e.target.checked)} />
-            {t("accountForm.autopay")}
-          </label>
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="a-rate">
+                {t("accountForm.cardRate")} <small>({t("common.optional")})</small>
+              </label>
+              <div className={errors.charges ? "amount-in invalid" : "amount-in"}>
+                <input
+                  id="a-rate"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  placeholder="3.5"
+                  value={cardRate}
+                  onChange={(e) => {
+                    setCardRate(cleanAmount(e.target.value));
+                    clearError("charges");
+                  }}
+                />
+                <span aria-hidden="true">%</span>
+              </div>
+            </div>
+            <div className="field">
+              <label htmlFor="a-fee">
+                {t("accountForm.lateFee")} <small>({t("common.optional")})</small>
+              </label>
+              <div className={errors.charges ? "amount-in invalid" : "amount-in"}>
+                <span aria-hidden="true">₹</span>
+                <input
+                  id="a-fee"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  placeholder="0"
+                  value={lateFee}
+                  onChange={(e) => {
+                    setLateFee(cleanAmount(e.target.value));
+                    clearError("charges");
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+          <small className="muted small">{t("accountForm.chargesHint")}</small>
         </>
       )}
 

@@ -8,6 +8,12 @@ Rules (from the prototype, section 8 of the planning notes):
   - An account cannot be deleted while entries use it (409 with the count),
     and the last account can never be deleted.
   - Everyone in the book sees the accounts; only an Owner adds, edits or deletes them.
+  - Credit card: bill day, due day, and the charges for a bill not paid in full
+    (`card_rate` % a month, `late_fee`), worked out by app/cards.py. Charges count from the
+    card's last bill day on or before the day they were turned on (`charges_from`).
+  - A LOAN account made here is a borrowed loan without interest (a bank loan entered by
+    its amount owed). Loans with a person, interest or money lent are made and changed in
+    /api/loans, which keeps their interest rows right; this router refuses to change them.
 """
 
 from __future__ import annotations
@@ -18,11 +24,12 @@ from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from .. import cards
 from ..db import get_db
 from ..deps import BookCtx, book_ctx, owner_only
 from ..errors import ApiError, not_found
 from ..ledger import account_out, accounts_with_balances, balances_paise
-from ..models import OWED_TYPES, Account, AiRequest, Loan, LoanRepayment, RequestOutcome, Transaction, Transfer
+from ..models import OWED_TYPES, Account, AccountType, AiRequest, LoanDirection, RequestOutcome, Transaction, Transfer
 from ..schemas import AccountIn, AccountOut, paise
 
 router = APIRouter(prefix="/api/accounts", tags=["accounts"], dependencies=[Depends(book_ctx)])
@@ -77,8 +84,46 @@ def _apply(account: Account, body: AccountIn) -> None:
     is_card = body.type.value == "CREDIT_CARD"
     account.bill_day = body.bill_day if is_card else None
     account.due_day = body.due_day if is_card else None
-    account.autopay = body.autopay if is_card else False
+    # Auto-pay was a flag only (no money moved), so a card "on auto-pay" with an empty bank
+    # looked paid. It is gone: a card's bill is paid by entering the payment.
+    account.autopay = False
+    _apply_charges(account, body if is_card else None)
     account.keywords = _derive_keywords(body)
+    if body.type == AccountType.LOAN:
+        account.loan_direction = account.loan_direction or LoanDirection.BORROWED
+        if account.start_date is None:
+            from datetime import date
+
+            account.start_date = date.today()
+
+
+def _apply_charges(account: Account, body: AccountIn | None) -> None:
+    """A credit card's interest rate and late fee. Turning them on sets `charges_from` to
+    the last bill day (so the current bill counts); turning both off clears it."""
+    if account.is_loan:
+        return  # a loan's rate_bp is its own (app/loans.py)
+    rate_bp = round((body.card_rate if body else 0) * 100)
+    fee = paise(body.late_fee) if body else 0
+    if (rate_bp or fee) and not (body.bill_day and body.due_day):
+        raise ApiError(422, "Set the bill day and the due day so the card's charges can be worked out.",
+                       "need_bill_days", field="bill_day")
+    was_on = bool(account.rate_bp or account.late_fee_paise) and account.charges_from is not None
+    account.rate_bp, account.late_fee_paise = rate_bp, fee
+    if not (rate_bp or fee):
+        account.charges_from = None
+    elif not was_on:
+        from datetime import date, timedelta
+
+        today = date.today()
+        last_bill = cards._next_day_of_month(today - timedelta(days=32), body.bill_day)
+        while (following := cards._next_day_of_month(last_bill, body.bill_day)) <= today:
+            last_bill = following
+        account.charges_from = last_bill
+
+
+def _assert_not_loan(account: Account, body: AccountIn | None = None) -> None:
+    if account.is_loan or (body is not None and body.type == AccountType.LOAN):
+        raise ApiError(409, "Change a loan on its own page, under Loans.", "use_loans")
 
 
 # --- routes ------------------------------------------------------------------
@@ -100,6 +145,7 @@ def create_account(body: AccountIn, db: Session = Depends(get_db), _ctx: BookCtx
     account.is_default = body.is_default or no_accounts_yet
     db.add(account)
     db.flush()  # get the id before clearing the other defaults
+    cards.sync(db, account)
     if account.is_default:
         _clear_other_defaults(db, keep_id=account.id)
     if body.ai_request_id is not None:  # added by voice: close that request in the usage log
@@ -109,8 +155,7 @@ def create_account(body: AccountIn, db: Session = Depends(get_db), _ctx: BookCtx
             req.ended_well()
     db.commit()
     db.refresh(account)
-    # A brand-new account has no entries, so its balance equals its opening balance.
-    return account_out(account, account.opening_paise)
+    return account_out(account, balances_paise(db)[account.id], db)
 
 
 @router.put("/{account_id}", response_model=AccountOut)
@@ -119,6 +164,8 @@ def update_account(
 ) -> AccountOut:
     account = _find(db, account_id)
     _assert_unique_name(db, body.name, exclude_id=account.id)
+    if account.is_loan or ("type" in body.model_fields_set and body.type == AccountType.LOAN):
+        _assert_not_loan(account, body)
     if "type" not in body.model_fields_set:
         # The schema default (CASH) is for new accounts; an edit that leaves
         # `type` out must not silently turn a bank account into cash.
@@ -136,9 +183,11 @@ def update_account(
     if body.is_default and not account.is_default:
         _clear_other_defaults(db, keep_id=account.id)
         account.is_default = True
+    db.flush()
+    cards.sync(db, account)
     db.commit()
     db.refresh(account)
-    return account_out(account, balances_paise(db)[account.id])
+    return account_out(account, balances_paise(db)[account.id], db)
 
 
 @router.delete("/{account_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -152,8 +201,6 @@ def delete_account(account_id: int, db: Session = Depends(get_db), _ctx: BookCtx
             (Transaction, Transaction.account_id),
             (Transfer, Transfer.from_account_id),
             (Transfer, Transfer.to_account_id),
-            (Loan, Loan.account_id),
-            (LoanRepayment, LoanRepayment.account_id),
         )
     )
     if entry_count:

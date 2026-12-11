@@ -7,6 +7,7 @@ import PlusIcon from "./assets/svgs/plus.svg?react";
 import WalletIcon from "./assets/svgs/wallet.svg?react";
 import GearIcon from "./assets/svgs/gear.svg?react";
 import LoanIcon from "./assets/svgs/loan.svg?react";
+import MoreIcon from "./assets/svgs/more.svg?react";
 import Home from "./pages/Home.jsx";
 import Entries from "./pages/Entries.jsx";
 import Speak from "./pages/Speak.jsx";
@@ -20,6 +21,7 @@ import TransferForm from "./pages/TransferForm.jsx";
 import Loans from "./pages/Loans.jsx";
 import LoanForm from "./pages/LoanForm.jsx";
 import LoanDetail from "./pages/LoanDetail.jsx";
+import AccountStatement from "./pages/AccountStatement.jsx";
 
 // Single source of truth for the app's tabs: the router, the phone tab bar and
 // the desktop sidebar are all built from this list. label (short, for the tab
@@ -47,6 +49,7 @@ export const SUB_ROUTES = [
   { id: "loan-new", path: "/accounts/loans/new", title: "nav.addLoan", Page: LoanForm }, // before :id, for the page title
   { id: "loan-edit", path: "/accounts/loans/:id/edit", title: "nav.editLoan", Page: LoanForm },
   { id: "loan", path: "/accounts/loans/:id", title: "nav.loan", Page: LoanDetail },
+  { id: "account", path: "/accounts/:id", title: "statement.title", Page: AccountStatement }, // after the fixed /accounts/... paths
   { id: "books", path: "/settings/books", title: "nav.books", Page: Books },
   { id: "family", path: "/settings/family", title: "nav.family", Page: Family },
 ];
@@ -56,8 +59,23 @@ const byId = Object.fromEntries(ROUTES.map((r) => [r.id, r]));
 export const SPEAK = byId.speak;
 export const SETTINGS = byId.settings;
 
+// Phone: the last tab is "More", a sheet with the money screens that don't fit in
+// the bar (Accounts, Loans). It is lit on any page under /accounts. Move money is not
+// here: it is on the Accounts screen and the Add screen.
+const subById = Object.fromEntries(SUB_ROUTES.map((r) => [r.id, r]));
+export const MORE = {
+  id: "more",
+  label: "nav.more",
+  Icon: MoreIcon,
+  match: "/accounts", // every screen in the sheet lives under /accounts
+  items: [
+    { ...byId.accounts, hint: "nav.accountsHint" },
+    { ...subById.loans, hint: "nav.loansHint" },
+  ],
+};
+
 // Phone: bottom bar with Speak in the centre; Settings sits in the top bar.
-export const TAB_BAR = [byId.home, byId.entries, byId.speak, byId.add, byId.accounts];
+export const TAB_BAR = [byId.home, byId.entries, byId.speak, byId.add, MORE];
 
 // Desktop: Speak is the big button on top of the sidebar, the rest are listed below it.
 // Loans has room here; on the phone it is reached from Accounts.

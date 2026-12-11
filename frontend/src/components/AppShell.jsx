@@ -2,10 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Logo from "../assets/svgs/logo.svg?react";
 import { useTranslation } from "react-i18next";
 import { Link, matchPath, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { ROUTES, SETTINGS, SIDE_NAV, SPEAK, SUB_ROUTES, TAB_BAR } from "../routes.jsx";
+import { MORE, ROUTES, SETTINGS, SIDE_NAV, SPEAK, SUB_ROUTES, TAB_BAR } from "../routes.jsx";
 import { useSession } from "../session/SessionContext.jsx";
 import { VoiceContext } from "../voice/VoiceContext.jsx";
 import BookSwitcher from "./BookSwitcher.jsx";
+import MoreSheet from "./MoreSheet.jsx";
 import SampleDataPrompt from "./SampleDataPrompt.jsx";
 import VoicePanel from "./VoicePanel.jsx";
 
@@ -54,6 +55,11 @@ export default function AppShell() {
   }, [voiceOpen]);
 
   const voice = useMemo(() => ({ openVoice }), [openVoice]);
+
+  // Phone: the "More" sheet (Accounts, Loans). Closes on any page change.
+  const [moreOpen, setMoreOpen] = useState(false);
+  useEffect(() => setMoreOpen(false), [pathname]);
+  const inMore = pathname.startsWith(MORE.match);
 
   // "Start listening when the app opens" (Settings): once per launch, as soon
   // as the sample-data prompt is out of the way, open Talk to Vox so someone
@@ -169,6 +175,20 @@ export default function AppShell() {
                 <span aria-hidden="true">{t(shortLabel ?? label)}</span>
                 <span className="sr-only">{t(label)}</span>
               </button>
+            ) : id === MORE.id ? (
+              <button
+                key={id}
+                type="button"
+                className={`tab${inMore || moreOpen ? " active" : ""}`}
+                onClick={() => setMoreOpen(true)}
+                aria-haspopup="dialog"
+                aria-expanded={moreOpen}
+              >
+                <span className="tab-ico">
+                  <Icon />
+                </span>
+                {t(label)}
+              </button>
             ) : (
               <NavLink key={id} to={path} end={path === "/"} className="tab">
                 <span className="tab-ico">
@@ -179,6 +199,8 @@ export default function AppShell() {
             )
           )}
         </nav>
+
+        <MoreSheet open={moreOpen} items={MORE.items.filter(allowed)} onClose={() => setMoreOpen(false)} />
 
         {/* asked per book, and only of an Owner (it replaces what is in the book) */}
         <SampleDataPrompt key={book.id} canLoad={can.manage} onLoaded={() => setDataVersion((v) => v + 1)} onSettled={autoListen} />

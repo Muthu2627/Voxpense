@@ -27,8 +27,6 @@ from .models import (
     Category,
     EntryKind,
     EntrySource,
-    Loan,
-    LoanRepayment,
     Transaction,
     Transfer,
 )
@@ -103,6 +101,9 @@ CATEGORIES: dict[str, dict] = {
     "emi": dict(kind=EntryKind.EXPENSE, name="EMI & loan payments", color="--c5",
                 keywords=["emi", "loan", "loan payment", "instalment", "installment", "chit",
                           "கடன்", "தவணை", "சீட்டு"]),
+    # interest on money borrowed; loan interest rows are filed here (app/loans.py)
+    "interest_paid": dict(kind=EntryKind.EXPENSE, name="Interest paid", color="--c3",
+                          keywords=["interest paid", "paid interest", "loan interest", "வட்டி கட்டினேன்", "வட்டி கட்டியது"]),
     "insurance": dict(kind=EntryKind.EXPENSE, name="Insurance", color="--c1",
                       keywords=["insurance", "lic", "premium", "policy", "காப்பீடு", "இன்சூரன்ஸ்", "பாலிசி"]),
     "taxes": dict(kind=EntryKind.EXPENSE, name="Taxes", color="--c2",
@@ -226,8 +227,6 @@ def ensure_baseline(db: Session) -> bool:
 
 def clear_book(db: Session) -> None:
     """Delete everything in the session's book (children first, for the foreign keys)."""
-    db.execute(delete(LoanRepayment))
-    db.execute(delete(Loan))
     db.execute(delete(Transfer))
     db.execute(delete(Transaction))
     db.execute(delete(AiRequest))

@@ -9,7 +9,7 @@ import MaybeLink from "../components/MaybeLink.jsx";
 import PageLoader from "../components/PageLoader.jsx";
 import SpendTable from "../components/SpendTable.jsx";
 import { useSession } from "../session/SessionContext.jsx";
-import { accountName, accountTypeName } from "../utils/accounts.js";
+import { accountName, accountTypeName, isLoanAccount } from "../utils/accounts.js";
 import { categoryName } from "../utils/categories.js";
 import { formatRange } from "../utils/date.js";
 import { CardDue } from "./Accounts.jsx";
@@ -25,20 +25,19 @@ const RECENT_COUNT = 8;
 //   balance  { account_id, balance, is_owed } from the summary
 function BalanceRow({ account, balance: { balance, is_owed: owed, due_date: dueDate, overdue } }) {
   const { t } = useTranslation();
-  const { can } = useSession();
   const { Icon, color } = accountIcon(account);
   const due = Math.max(0, -balance);
   return (
     <li>
-      {/* only an Owner edits accounts; everyone else just sees the balance */}
-      <MaybeLink to={can.manage ? `/accounts/${account.id}/edit` : null} className="acc-row">
+      {/* the account's statement, for everyone */}
+      <MaybeLink to={`/accounts/${account.id}`} className="acc-row">
         <span className="opt-ico big" style={{ "--ico": color }}>
           <Icon />
         </span>
         <span className="acc-text">
           <span className="acc-name">{accountName(account)}</span>
           <span className="acc-type">{accountTypeName(account.type)}</span>
-          <CardDue owed={balance < 0} dueDate={dueDate} overdue={overdue} autopay={account.autopay} />
+          <CardDue owed={balance < 0} dueDate={dueDate} overdue={overdue} bill={account.bill} />
         </span>
         {owed ? (
           <span className={due > 0 ? "acc-amount owed" : "acc-amount"}>{t("accounts.due", { amount: formatINR(due) })}</span>
@@ -202,7 +201,9 @@ export default function Home() {
           <ul className="acc-list">
             {balances.map((balance) => {
               const account = accountsById.get(balance.account_id);
-              return account && <BalanceRow key={balance.account_id} account={account} balance={balance} />;
+              // loans are summed up in the line below; closed accounts are history
+              if (!account || isLoanAccount(account) || account.closed) return null;
+              return <BalanceRow key={balance.account_id} account={account} balance={balance} />;
             })}
           </ul>
           {/* loans with people: only once there is one */}
@@ -221,6 +222,12 @@ export default function Home() {
                 {t("home.toGive")} <strong className="neg">{formatINR(loans.borrowed)}</strong>
               </span>
             </Link>
+          )}
+          {balances.length > 0 && (
+            <p className="net-worth" title={t("statement.netWorthHint")}>
+              <span>{t("statement.netWorth")}</span>
+              <strong>{formatINR(balances.reduce((sum, b) => sum + b.balance, 0))}</strong>
+            </p>
           )}
         </section>
 

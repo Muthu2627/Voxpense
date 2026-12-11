@@ -11,6 +11,7 @@ import {
   getMeta,
   undoTransaction,
   updateTransaction,
+  voiceCall,
 } from "../api/index.js";
 import CloseIcon from "../assets/svgs/close.svg?react";
 import MicIcon from "../assets/svgs/mic.svg?react";
@@ -113,6 +114,7 @@ const freshConversation = () => ({
   original: null, // that entry as it was, to show the change and to undo
   source: null, // how that entry was first added; kept when it is edited
   newAccount: null, // an account being added by voice: { name, type, opening }
+  call: null, // op "call": the API call "yes" makes (a loan, payment, transfer...)
   fails: 0,
   history: [],
 });
@@ -334,6 +336,7 @@ export default function VoicePanel({ onClose, onDataChanged }) {
     const cards = cardsToSave();
     const { requestId, op, targetId, original, source, newAccount } = conv.current;
     if (op === "add_account") return saveAccount(newAccount, requestId);
+    if (op === "call") return saveCall(conv.current.call, requestId);
     if (!cards.length || busy.current) return;
     busy.current = true;
     setStatus("thinking");
@@ -419,6 +422,43 @@ export default function VoicePanel({ onClose, onDataChanged }) {
     }
   }
 
+  // A loan, payment, transfer or loan change planned by voice: "yes" makes the call the
+  // server planned. No undo here: the loan page (offered as a button) changes it.
+  async function saveCall(call, requestId) {
+    if (!call || busy.current) return;
+    busy.current = true;
+    setStatus("thinking");
+    try {
+      const row = await voiceCall(call.method, call.path, call.body);
+      retireCards(false);
+      resetConversation();
+      if (requestId) closeAiRequest(requestId, "CONFIRMED").catch(() => {});
+      getMeta()
+        .then((data) => mounted.current && setMeta(data))
+        .catch(() => {});
+      onDataChanged?.();
+      const to = call.open ? call.open.replace("{id}", row?.loan?.id ?? row?.id ?? "") : null;
+      const links = to && !to.endsWith("/") ? [{ label: t("voice.openIt"), to }] : [];
+      add({ from: "bot", kind: "info", text: call.done_text, links });
+      busy.current = false;
+      await say(call.done_text, { listenAfter: false });
+      if (mounted.current && modeRef.current === "speech" && !micOffRef.current) startListening();
+    } catch (error) {
+      busy.current = false;
+      const text = errorMessage(error, "voice.saveFailed");
+      add({ from: "bot", kind: "error", text });
+      say(text);
+    }
+  }
+
+  // A button under a voice answer: open a screen, or switch to another book.
+  function followLink(link) {
+    if (link.book_id) {
+      session.switchBook(link.book_id);
+      navigate("/");
+    } else if (link.to) navigate(link.to, link.prefill ? { state: { prefill: link.prefill } } : undefined);
+  }
+
   function cancel() {
     const { requestId } = conv.current;
     retireCards(false);
@@ -494,7 +534,36 @@ export default function VoicePanel({ onClose, onDataChanged }) {
       return;
     }
 
+    if (out.action === "info") {
+      // An answer about loans, transfers, books or sharing, with buttons to open them.
+      if (!c.pending && !c.items) c.requestId = null;
+      c.fails = 0;
+      add({ from: "bot", kind: "info", text: out.speak_text, links: out.links ?? [] });
+      say(out.speak_text);
+      return;
+    }
+
     if (out.action === "control") {
+      if (out.intent === "open" && out.target?.startsWith("/")) {
+        // A screen the voice can't finish itself (a new book, an invite, a loan with a
+        // detail missing): open it, with what was said filled in.
+        resetConversation();
+        add({ from: "bot", kind: "info", text: out.speak_text });
+        say(out.speak_text, { listenAfter: false }).then(() => {
+          if (mounted.current) navigate(out.target, out.prefill ? { state: { prefill: out.prefill } } : undefined);
+        });
+        return;
+      }
+      if (out.intent === "switch_book" && out.target_id) {
+        resetConversation();
+        add({ from: "bot", kind: "info", text: out.speak_text });
+        say(out.speak_text, { listenAfter: false }).then(() => {
+          if (!mounted.current) return;
+          session.switchBook(out.target_id);
+          navigate("/");
+        });
+        return;
+      }
       if (out.intent === "open" && PAGES[out.target]) {
         add({ from: "bot", kind: "info", text: out.speak_text });
         say(out.speak_text, { listenAfter: false }).then(() => {
@@ -526,6 +595,18 @@ export default function VoicePanel({ onClose, onDataChanged }) {
       c.awaitingConfirm = false;
       c.fails = 0;
       add({ from: "bot", kind: "ask", text: out.speak_text });
+      say(out.speak_text);
+    } else if (out.action === "confirm" && out.op === "call") {
+      retireCards(c.awaitingConfirm);
+      c.requestId = out.request_id;
+      c.call = out.call;
+      c.pending = null;
+      c.items = null;
+      c.newAccount = null;
+      c.op = "call";
+      c.awaitingConfirm = true;
+      c.fails = 0;
+      add({ from: "bot", kind: "confirm", live: true, text: out.speak_text, cards: [], op: "call" });
       say(out.speak_text);
     } else if (out.action === "confirm" && out.op === "add_account") {
       retireCards(c.awaitingConfirm);
@@ -887,6 +968,7 @@ export default function VoicePanel({ onClose, onDataChanged }) {
                     onCancel={cancel}
                     onUndo={undo}
                     onForm={openForm}
+                    onLink={followLink}
                     onFirefoxOk={() => {
                       acceptFirefoxSetup();
                       micOffRef.current = false;
@@ -1106,14 +1188,15 @@ function AnswerBody({ a, t, accounts, categories }) {
   );
 }
 
-function BotMessage({ m, t, accounts, categories, undoLeft, latest, onPick, onConfirm, onCancel, onUndo, onForm,
+function BotMessage({ m, t, accounts, categories, undoLeft, latest, onPick, onConfirm, onCancel, onUndo, onForm, onLink,
   onFirefoxOk, onFirefoxType, busy }) {
   if (m.kind === "confirm") {
     const many = m.cards.length > 1;
     return (
       <div className={`vcard${m.live ? "" : " old"}`}>
         <p className="bubble">{m.text}</p>
-        <div className="vcard-body">
+        {/* a voice call (loan, payment, transfer) has nothing below its words once answered */}
+        {(m.live || m.op !== "call") && <div className="vcard-body">
           {m.changed && <span className="badge">{t("voice.changed")}</span>}
           {m.op === "delete" && <span className="badge badge-expense">{t("voice.deleteEntry")}</span>}
           {m.op === "edit" && <span className="badge badge-accent">{t("voice.editEntry")}</span>}
@@ -1156,6 +1239,8 @@ function BotMessage({ m, t, accounts, categories, undoLeft, latest, onPick, onCo
               <button type="button" className="btn btn-primary" onClick={onConfirm} disabled={busy}>
                 {m.op === "add_account"
                   ? t("voice.confirmAccount")
+                  : m.op === "call"
+                  ? t("voice.confirmCall")
                   : many
                   ? t("voice.confirmAll", { count: m.cards.length })
                   : t(m.op === "delete" ? "voice.confirmDelete" : m.op === "edit" ? "voice.confirmEdit" : "voice.confirm")}
@@ -1165,7 +1250,7 @@ function BotMessage({ m, t, accounts, categories, undoLeft, latest, onPick, onCo
               </button>
             </div>
           )}
-        </div>
+        </div>}
       </div>
     );
   }
@@ -1197,6 +1282,15 @@ function BotMessage({ m, t, accounts, categories, undoLeft, latest, onPick, onCo
         <button type="button" className="btn btn-ghost undo" onClick={onUndo}>
           {t("voice.undo", { seconds: undoLeft })}
         </button>
+      )}
+      {m.links?.length > 0 && (
+        <div className="options">
+          {m.links.map((l, i) => (
+            <button key={i} type="button" className="btn btn-ghost" onClick={() => onLink(l)}>
+              {l.label}
+            </button>
+          ))}
+        </div>
       )}
       {m.offerForm && (
         <button type="button" className="btn btn-primary" onClick={onForm}>

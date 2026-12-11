@@ -27,7 +27,7 @@ def test_new_book_gets_default_cash_account_and_categories():
         assert ensure_baseline(db) is True
         accounts = db.query(Account).all()
         assert [(a.name, a.type.value, a.is_default, a.opening_paise) for a in accounts] == [("Cash", "CASH", True, 0)]
-        assert len(db.query(Category).all()) == 30
+        assert len(db.query(Category).all()) == 31
         assert db.query(Transaction).all() == []
 
 
@@ -59,7 +59,7 @@ def test_signing_up_gives_a_book_with_the_baseline_only(monkeypatch):
         assert [(b["name"], b["role"]) for b in me["books"]] == [("Selvi's book", "OWNER")]
         meta = c.get("/api/meta").json()
         assert [(a["name"], a["is_default"], a["balance"]) for a in meta["accounts"]] == [("Cash", True, 0)]
-        assert len(meta["categories"]) == 30
+        assert len(meta["categories"]) == 31
         assert c.get("/api/transactions", params={"period": "all"}).json()["count"] == 0
         # Sample data arrives only through the reset endpoint.
         assert c.post("/api/admin/reset").json()["accounts"] == 3

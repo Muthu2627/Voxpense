@@ -27,9 +27,11 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..ai import money_talk
 from ..ai import templates as tpl
 from ..ai.engine import AccountRef, CategoryRef, Context, ToolCall, get_understander
 from ..db import get_db
+from . import ai_money
 from ..deps import BookCtx, book_ctx
 from ..i18n import CATEGORY_NAMES, category_label
 from ..ledger import (
@@ -79,7 +81,8 @@ def _words(category: Category) -> list[str]:
 
 
 def _context(db: Session, body: AiIn, today: date) -> Context:
-    accounts = db.scalars(select(Account).order_by(Account.id)).all()
+    # loans and closed accounts are not for entries: the loan words handle loans (ai_money)
+    accounts = [a for a in db.scalars(select(Account).order_by(Account.id)).all() if not a.is_loan and not a.is_closed]
     categories = db.scalars(select(Category).order_by(Category.sort_order, Category.id)).all()
     default_id = next((a.id for a in accounts if a.is_default), accounts[0].id if accounts else None)
     return Context(
@@ -718,6 +721,15 @@ def understand(body: AiIn, db: Session = Depends(get_db), who: BookCtx = Depends
             return done(_batch(db, req, items, ctx, "tap"))
         card = _merge(body.pending or Card(), args, db, today, ctx.lang)
         return done(_confirm(db, req, card, ctx, "tap") if _is_complete(card) else _ask(db, req, card, ctx, "tap"))
+
+    # Loans, payments, transfers, statements, books and sharing: rule-based, on a fresh turn.
+    fresh = body.pending is None and not items and body.new_account is None and body.op not in ("edit", "delete")
+    if fresh and body.text.strip():
+        talk = ai_money.talk_context(db, body, who, today, ctx.accounts)
+        plan = money_talk.understand(body.text, talk)
+        if plan is not None:
+            req.engine = "parser"
+            return done(ai_money.reply(db, req, plan, body, who, talk, "parser"))
 
     try:
         call: ToolCall | None = understander.understand(body.text, ctx)

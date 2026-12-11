@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -44,6 +45,19 @@ class CategoryOut(ApiModel):
     sort_order: int = 0
 
 
+class CardBillOut(ApiModel):
+    """A credit card's current bill: what was owed on the bill day, the minimum to pay by
+    the due date, and what has been paid since (rupees)."""
+
+    date: date
+    due_date: date
+    next_bill: date
+    amount: int | float
+    min_due: int | float
+    paid: int | float
+    unpaid: int | float
+
+
 class AccountOut(ApiModel):
     id: int
     name: str
@@ -54,11 +68,21 @@ class AccountOut(ApiModel):
     is_default: bool
     bill_day: int | None = None
     due_day: int | None = None
-    autopay: bool = False
     # Credit card with a due day: the date to show ("Due on 25 Dec"), and whether it has passed unpaid.
     due_date: date | None = None
     overdue: bool = False
+    # Credit card charges (app/cards.py): interest a month on a bill not paid in full, the
+    # late fee, the first bill they count from, and the current bill.
+    card_rate: float = 0
+    late_fee: int | float = 0
+    charges_from: date | None = None
+    bill: CardBillOut | None = None
     keywords: list[str] = Field(default_factory=list)
+    # Loan accounts (type LOAN): LENT (balance above zero, to get) or BORROWED (below zero, to give).
+    loan_direction: str | None = None
+    # Closed accounts (a settled or written-off loan) stay for their history but are not offered as choices.
+    closed: bool = False
+    closed_on: date | None = None
 
 
 class MetaOut(ApiModel):
@@ -97,7 +121,10 @@ class AccountIn(BaseModel):
     is_default: bool = False
     bill_day: int | None = Field(default=None, ge=1, le=31)
     due_day: int | None = Field(default=None, ge=1, le=31)
-    autopay: bool = False
+    # credit cards: % a month on a bill not paid in full (banks: ~3-3.75), and the late
+    # fee in rupees when not even the minimum is paid by the due date. 0 = none.
+    card_rate: float = Field(default=0, ge=0, le=10)
+    late_fee: float = Field(default=0, ge=0, le=10_000)
     keywords: list[str] | None = None  # None -> derived from the name
     # Voice request that asked for this account (POST only): marked CONFIRMED, like a saved entry.
     ai_request_id: int | None = None
@@ -155,6 +182,7 @@ class TransactionOut(ApiModel):
     note: str
     source: EntrySource
     ai_request_id: int | None = None
+    auto: str | None = None  # "INTEREST" / "WRITE_OFF": written by the app for a loan, not editable
     created_at: datetime
     created_by: PersonOut | None = None  # who added it; shown in a shared book
 
@@ -246,6 +274,9 @@ class TransferOut(ApiModel):
     note: str
     created_at: datetime
     created_by: PersonOut | None = None
+    # A transfer to or from a loan account: how much of it was interest and how much loan amount.
+    loan_interest: int | float | None = None
+    loan_principal: int | float | None = None
 
 
 class TransferListOut(BaseModel):
@@ -254,92 +285,152 @@ class TransferListOut(BaseModel):
     items: list[TransferOut]
 
 
-# --- loans with people -------------------------------------------------------
+# --- loan accounts -------------------------------------------------------------
 
-from .models import LoanDirection, RatePeriod  # noqa: E402
+from .models import CloseKind, InterestKind, LoanDirection, RatePeriod  # noqa: E402
 
 
-class LoanIn(BaseModel):
-    """Body of POST /api/loans and PUT /api/loans/{id}.
+class _LoanTerms(BaseModel):
+    rate: float = Field(default=0, ge=0, le=100)  # percent per rate_period; 0 = no interest
+    rate_period: RatePeriod = RatePeriod.MONTH
+    interest_kind: InterestKind = InterestKind.SIMPLE
+    interest_day: int | None = Field(default=None, ge=1, le=31)  # None: the day the loan started
+    due_date: date | None = None
+    note: str = Field(default="", max_length=200)
 
-    `rate` is simple interest in percent per `rate_period`; 0 means no interest.
-    Example: {"direction": "LENT", "person": "Ravi", "amount": 50000, "account_id": 2,
-              "date": "2026-06-01", "due_date": "2026-12-01", "rate": 2, "rate_period": "MONTH"}
+
+class LoanIn(_LoanTerms):
+    """Body of POST /api/loans: a new loan, or more money on an existing one (a top-up).
+
+    - `account_id`: the cash / bank account the money left (lent) or came into (borrowed).
+      null: the loan already exists and no money moves now (only the amount owed is recorded).
+    - `loan_account_id`: add this to that loan (a top-up). Its terms stay as they are.
+    - Without it, an open loan with the same person, direction and terms is found and the
+      call is refused with 409 `same_loan` (its id in `loan_account_id`), so the screen can
+      ask "add to it?". Send `new_loan: true` to make a separate loan anyway.
+
+    Example: {"direction": "LENT", "name": "Ravi", "amount": 50000, "account_id": 2,
+              "date": "2026-06-01", "rate": 2, "rate_period": "MONTH", "interest_kind": "SIMPLE"}
     """
 
     direction: LoanDirection
-    person: str = Field(min_length=1, max_length=60)
-    amount: float = Field(gt=0, le=10_000_000)
-    account_id: int
+    name: str = Field(min_length=1, max_length=60)  # the person, or the loan's name ("SBI home loan")
+    amount: float = Field(gt=0, le=100_000_000)
     date: date
-    due_date: date | None = None
-    rate: float = Field(default=0, ge=0, le=100)
-    rate_period: RatePeriod = RatePeriod.MONTH
-    note: str = Field(default="", max_length=200)
+    account_id: int | None = None
+    loan_account_id: int | None = None
+    new_loan: bool = False
 
-    @field_validator("person", "note")
+    @field_validator("name", "note")
     @classmethod
     def _strip(cls, v: str) -> str:
         return v.strip()
 
 
-class RepaymentIn(BaseModel):
-    """Body of POST /api/loans/{id}/repayments and PUT .../repayments/{rid}."""
+class LoanEditIn(_LoanTerms):
+    """Body of PUT /api/loans/{id}. Every interest row is worked out again with the new terms.
+    `opening` and `start_date` change only a loan entered without moving money."""
 
-    amount: float = Field(gt=0, le=10_000_000)
+    name: str = Field(min_length=1, max_length=60)
+    opening: float | None = Field(default=None, gt=0, le=100_000_000)
+    start_date: date | None = None
+
+    @field_validator("name", "note")
+    @classmethod
+    def _strip(cls, v: str) -> str:
+        return v.strip()
+
+
+class PaymentIn(BaseModel):
+    """Body of POST /api/loans/{id}/payments: money paid back (PAYMENT) or more money
+    given / borrowed on the same loan (TOPUP). Saved as a transfer; change or delete it
+    with PUT / DELETE /api/transfers/{transfer_id}."""
+
+    amount: float = Field(gt=0, le=100_000_000)
     account_id: int
     date: date
+    kind: Literal["PAYMENT", "TOPUP"] = "PAYMENT"
+    note: str = Field(default="", max_length=200)
 
 
-class RepaymentOut(BaseModel):
-    id: int
+class CloseIn(BaseModel):
+    """Body of POST /api/loans/{id}/close: close the loan on `date`, writing off what is
+    still owed then (lent: an expense, borrowed: an income)."""
+
     date: date
-    amount: int | float
-    account_id: int
-    principal: int | float  # the part that reduced the loan
-    interest: int | float  # the part that paid interest
-    is_latest: bool = False  # only the latest repayment can be changed or deleted
-    created_by: PersonOut | None = None
 
 
 class SplitOut(BaseModel):
-    """How a repayment of `amount` on `date` would be used."""
+    """How a payment of `amount` on `date` would be used."""
 
     amount: int | float
-    interest: int | float
-    principal: int | float
-    left_after: int | float  # loan amount still owed afterwards
-    total_due: int | float  # owed on that date before this repayment (loan + interest)
+    interest: int | float  # clears interest added up to that date
+    principal: int | float  # reduces the loan amount
+    owed_before: int | float  # everything owed on that date, before this payment
+    left_after: int | float
 
 
 class LoanOut(BaseModel):
-    id: int
+    id: int  # the loan account's id
+    name: str
     direction: LoanDirection
-    person: str
-    amount: int | float  # the loan amount
-    account_id: int
-    date: date
-    due_date: date | None = None
-    rate: float  # percent per rate_period; 0 = no interest
+    balance: int | float  # the account balance: above zero lent, below zero borrowed
+    owed: int | float  # what is owed today as a positive amount (loan + interest added)
+    principal: int | float  # the loan amount part of it
+    interest_unpaid: int | float  # interest added and not paid
+    interest_pending: int | float  # interest since the last interest day, added on the next one
+    total_due: int | float  # owed + interest_pending: to settle today
+    interest_total: int | float  # all interest added so far
+    given_total: int | float  # everything lent (or borrowed), the first amount and top-ups
+    repaid_total: int | float  # everything paid back
+    rate: float
     rate_period: RatePeriod
-    note: str
-    closed: bool
-    created_by: PersonOut | None = None
-    # worked out today
-    principal_left: int | float
-    interest_due: int | float  # interest so far that is not paid yet
-    total_due: int | float  # principal_left + interest_due
-    interest_total: int | float  # all interest so far, paid or not
-    repaid: int | float  # everything paid back so far
-    overdue: bool
+    interest_kind: InterestKind
+    interest_day: int | None = None
+    start_date: date | None = None
+    due_date: date | None = None
+    note: str = ""
+    opening: int | float = 0  # owed when the loan was entered without moving money
+    overdue: bool = False
     days_overdue: int = 0
-    repayment_count: int = 0
-    repayments: list[RepaymentOut] | None = None  # only on GET /api/loans/{id}
+    closed: bool = False
+    close_kind: CloseKind | None = None
+    closed_on: date | None = None
+    payment_count: int = 0
+    created_by: PersonOut | None = None
 
 
 class LoanListOut(BaseModel):
     totals: LoanTotals
     items: list[LoanOut]
+
+
+class StatementRow(BaseModel):
+    """One line of an account statement, oldest effect first in the running balance."""
+
+    kind: Literal["OPENING", "INCOME", "EXPENSE", "TRANSFER_IN", "TRANSFER_OUT"]
+    id: int | None = None  # entry id (INCOME / EXPENSE) or transfer id; None for OPENING
+    date: date
+    amount: int | float  # effect on this account: above zero in, below zero out
+    balance: int | float  # this account's balance after the line
+    note: str = ""
+    category_id: int | None = None
+    other_account_id: int | None = None  # the other side of a transfer
+    auto: str | None = None
+    loan_interest: int | float | None = None  # a loan payment's split
+    loan_principal: int | float | None = None
+    created_by: PersonOut | None = None
+
+
+class StatementOut(BaseModel):
+    account: AccountOut
+    range: DateRange
+    opening_balance: int | float  # before the first line shown
+    closing_balance: int | float  # after the last line shown
+    money_in: int | float
+    money_out: int | float
+    rows: list[StatementRow]  # newest first
+    loan: LoanOut | None = None
 
 
 # --- voice route (POST /api/ai) ----------------------------------------------
@@ -471,12 +562,33 @@ class Answer(BaseModel):
     entries: list[EntryRow] = Field(default_factory=list)  # entries: the entries found (newest first)
 
 
+class VoiceLink(BaseModel):
+    """A button under a voice answer: open a screen (`to`), or switch to a book (`book_id`)."""
+
+    label: str
+    to: str | None = None
+    book_id: int | None = None
+
+
+class VoiceCall(BaseModel):
+    """What "yes" does for a loan, payment, transfer or loan change planned by voice: the app
+    calls this API route with this body, then says `done_text`. `open` (with {id} for the
+    id the call returns) is offered as a button afterwards."""
+
+    method: Literal["POST", "PUT", "DELETE"]
+    path: str  # under /api, e.g. "/loans/7/payments"
+    body: dict | None = None
+    done_text: str
+    open: str | None = None
+
+
 class AiOut(BaseModel):
     # control: the user said yes / no / undo / close / "what are the options" in words the
     # app's quick list missed; the AI recognised it. The frontend acts on `intent`.
     # chat: small talk ("how are you", "thank you", "what can you do"); `intent` is the topic.
     # A card in progress is sent back unchanged in `card` / `cards`.
-    action: Literal["ask", "confirm", "answer", "error", "control", "chat"]
+    # info: a spoken answer or guidance about loans, transfers, books or sharing, with `links`.
+    action: Literal["ask", "confirm", "answer", "error", "control", "chat", "info"]
     request_id: int
     engine: str  # "parser", "gemini", "gemma"
     speak_text: str  # read aloud by the phone; fixed template, never AI-written
@@ -493,7 +605,7 @@ class AiOut(BaseModel):
     # to prefill the form; set_language: switch the app to `target` (en | ta).
     intent: Literal["confirm", "cancel", "undo", "close", "list_options", "open", "set_language",
                     "greeting", "how_are_you", "thanks", "who_are_you", "help", "bye", "praise", "sorry",
-                    "date"] | None = None
+                    "date", "switch_book"] | None = None
     target: str | None = None
     # Several entries at once: every card (confirm), or the cards so far (ask, with
     # item_index = the card the question is about). Empty for a single entry.
@@ -502,12 +614,15 @@ class AiOut(BaseModel):
     # confirm only: what "yes" does. create = POST the card(s); edit = PUT `card` on
     # `target_id` (keeping `source`); delete = DELETE `target_id`. `original` is the
     # entry as saved, to show what changes and to undo.
-    op: Literal["create", "edit", "delete", "add_account"] = "create"
+    op: Literal["create", "edit", "delete", "add_account", "call"] = "create"
     target_id: int | None = None
     original: Card | None = None
     source: str | None = None
     new_account: NewAccount | None = None  # add_account (confirm) or its draft (ask account_name)
     focus_id: int | None = None  # answer: the one entry it was about, for "delete it" / "change it"
+    call: VoiceCall | None = None  # confirm with op "call": what "yes" does
+    links: list[VoiceLink] = Field(default_factory=list)  # info: buttons to open a screen or switch book
+    prefill: dict | None = None  # control open: values for the form being opened
 
 
 # --- usage log ---------------------------------------------------------------

@@ -116,19 +116,19 @@ No parameters. One call that returns everything the UI needs to boot.
     {
       "id": 1, "name": "Cash", "type": "CASH",
       "opening": 6200, "balance": 4275, "is_owed": false, "is_default": true,
-      "bill_day": null, "due_day": null, "autopay": false,
+      "bill_day": null, "due_day": null,
       "keywords": ["cash", "in hand", "ரொக்கம்", "கையில", "காசு", "கேஷ்", "பணமாக"]
     },
     {
       "id": 2, "name": "Canara Bank", "type": "BANK",
       "opening": 22000, "balance": 40940, "is_owed": false, "is_default": false,
-      "bill_day": null, "due_day": null, "autopay": false,
+      "bill_day": null, "due_day": null,
       "keywords": ["bank", "canara", "upi", "gpay", "google pay", "phonepe", "paytm", "வங்கி", "கனரா", "பேங்க்", "ஜிபே"]
     },
     {
       "id": 3, "name": "HDFC Card", "type": "CREDIT_CARD",
       "opening": -6400, "balance": -8000, "is_owed": true, "is_default": false,
-      "bill_day": 5, "due_day": 25, "autopay": false,
+      "bill_day": 5, "due_day": 25,
       "keywords": ["card", "hdfc", "credit", "கார்டு", "கிரெடிட்"]
     }
   ],
@@ -189,10 +189,15 @@ The account object (same in every accounts response):
 | `is_owed` | bool | true for `CREDIT_CARD` and `LOAN`; show balance as "due" |
 | `is_default` | bool | exactly one account is true |
 | `bill_day`, `due_day` | int or null | 1–31, credit cards only |
-| `autopay` | bool | credit cards only |
 | `due_date` | date or null | credit card with a `due_day`: the next due date, or the one that passed when `overdue` |
-| `overdue` | bool | the due day has passed (until the next bill day), money is still owed and the card is not on auto-pay |
+| `overdue` | bool | the due day has passed (until the next bill day), money is still owed. A card with a bill day and a due day goes by its bill: overdue when that bill is not fully paid |
+| `card_rate` | number | credit cards: % a month charged on a bill not paid in full (0 = none) |
+| `late_fee` | number | credit cards: rupees added when less than the minimum due is paid by the due date (0 = none) |
+| `charges_from` | date or null | the first bill the charges count for (the last bill day when they were turned on) |
+| `bill` | object or null | credit card with a bill day and a due day: the current bill `{date, due_date, next_bill, amount, min_due, paid, unpaid}` (rupees). `min_due` is 5% of the bill, at least ₹100 |
 | `keywords` | string[] | voice matching; ignore in UI |
+
+There is no auto-pay: it used to be a flag that hid a card's dues without paying them. A card's bill is paid by entering the payment (a transfer into the card).
 
 ### `GET /api/accounts`
 
@@ -216,7 +221,18 @@ Request body (the same body is used for PUT):
 | `type` | no, default `CASH` | one of the enum values above. Leave it out for a cash account; on PUT, leaving it out keeps the current type. |
 | `opening` | no, default 0 | **Always send a positive number.** For `CREDIT_CARD`/`LOAN` it means "amount owed" and the server stores it negative. |
 | `is_default` | no, default false | `true` makes this the default and clears the old one |
-| `bill_day`, `due_day`, `autopay` | no | kept only when `type` is `CREDIT_CARD`; ignored otherwise |
+| `bill_day`, `due_day` | no | kept only when `type` is `CREDIT_CARD`; ignored otherwise |
+| `card_rate`, `late_fee` | no, default 0 | credit cards only: % a month (0–10) and rupees. Need `bill_day` and `due_day` (422 `need_bill_days`) |
+
+**Credit card charges** (app/cards.py). Each bill day, the bill is what is owed on the card
+that day. Money coming in after it (payments, refunds) pays it. Not paid in full by the due
+date: interest on the unpaid part, day by day (`card_rate` x 12 / 365 a day) from the bill
+day to the next one, added on the next bill day. Less than the minimum due paid by the due
+date: `late_fee`, the day after. Both are expense entries on the card (`auto: "INTEREST"` /
+`"LATE_FEE"`, categories "Interest paid" / "Bank charges"), worked out again whenever the
+card's entries or transfers change and by the daily job; they can't be edited (409
+`auto_entry`). Simpler than a bank: spending after a bill earns no
+interest, and no GST.
 | `keywords` | no | leave it out; the server derives them from the name |
 
 Example: a second cash account (only the name is needed)
@@ -227,7 +243,7 @@ POST /api/accounts
 
 → 201
 { "id": 4, "name": "Kitchen box", "type": "CASH", "opening": 0, "balance": 0,
-  "is_owed": false, "is_default": false, "bill_day": null, "due_day": null, "autopay": false, "keywords": ["kitchen", "box"] }
+  "is_owed": false, "is_default": false, "bill_day": null, "due_day": null, "keywords": ["kitchen", "box"] }
 ```
 
 Example: a bank account
@@ -242,7 +258,7 @@ POST /api/accounts
 {
   "id": 4, "name": "SBI Savings", "type": "BANK",
   "opening": 15000, "balance": 15000, "is_owed": false, "is_default": false,
-  "bill_day": null, "due_day": null, "autopay": false, "keywords": ["sbi", "savings"]
+  "bill_day": null, "due_day": null, "keywords": ["sbi", "savings"]
 }
 ```
 
@@ -250,13 +266,13 @@ Example: a credit card, user typed "3000 owed"
 
 ```json
 POST /api/accounts
-{ "name": "ICICI Card", "type": "CREDIT_CARD", "opening": 3000, "bill_day": 10, "due_day": 28, "autopay": true }
+{ "name": "ICICI Card", "type": "CREDIT_CARD", "opening": 3000, "bill_day": 10, "due_day": 28 }
 ```
 
 ```json
 201 Created
 { "id": 5, "name": "ICICI Card", "type": "CREDIT_CARD", "opening": -3000, "balance": -3000, "is_owed": true,
-  "is_default": false, "bill_day": 10, "due_day": 28, "autopay": true, "keywords": ["icici", "card"] }
+  "is_default": false, "bill_day": 10, "due_day": 28, "keywords": ["icici", "card"] }
 ```
 
 Errors
@@ -279,7 +295,7 @@ PUT /api/accounts/2
 200 OK
 { "id": 2, "name": "Canara Savings", "type": "BANK",
   "opening": 22000, "balance": 40940, "is_owed": false, "is_default": false,
-  "bill_day": null, "due_day": null, "autopay": false, "keywords": ["canara", "savings", "கனரா"] }
+  "bill_day": null, "due_day": null, "keywords": ["canara", "savings", "கனரா"] }
 ```
 
 `balance` in the response is "balance today, after all entries", which the edit form shows.
@@ -473,34 +489,61 @@ Item: `{id, amount, from_account_id, to_account_id, date, note, created_at, crea
 
 ---
 
-## Loans with people
+## Loans (each loan is an account)
 
-Money lent to a person or borrowed from one. The loan amount moves the balance of the
-chosen account when the loan starts (lent: out, borrowed: in) and is never spending or
-income. Interest is optional and simple: `rate` percent per `rate_period` (`MONTH` or
-`YEAR`) on the amount still owed. A month is a calendar month plus leftover days / 30; a
-year is days / 365. Example: ₹50,000 at 2% a month for 6 months is ₹6,000 interest.
+Every loan with a person or a bank is an account of type `LOAN` with a direction:
+**lent** (money to come back: a positive balance) or **borrowed** (money to give back: a
+negative balance). Money given, payments and top-ups are **transfers** between the loan and
+a cash / bank account, so they are never spending or income. Interest is added by the
+server as entries on the loan account: **income "Interest"** when lent, **expense "Interest
+paid"** when borrowed (`auto: "INTEREST"`); a write-off is "Other expenses" (lent) or "Other
+income" (borrowed). A book made before "Interest paid" existed gets it at server start, and
+loan entries filed under another category are moved then. These entries can't be edited or
+deleted (409 `auto_entry`); change the loan instead.
 
-A repayment pays the interest due first, then the loan amount. Its interest part is also
-saved as a normal entry (income "Interest" when lent, expense "EMI & loan payments" when
-borrowed, note `Interest: <person>`), so the totals count only the interest. That entry
-cannot be edited or deleted directly (409 `loan_interest`); change the repayment.
+- **Interest:** `rate` % per `rate_period` (`MONTH` / `YEAR`), `interest_kind` `SIMPLE`
+  (on the loan amount still owed) or `COMPOUND` (unpaid interest earns interest too). It
+  is added on `interest_day` of each month (default: the day the loan started) and on the
+  day of every payment. A daily job (00:05) adds what is due; `VOXPENSE_JOBS=0` turns it off.
+- **Payments clear interest first**, then the loan amount. Paying more than is owed is
+  refused (422 `more_than_owed`, with `owed` and `date`). A loan that reaches zero is
+  **settled** (closed); lending more on it reopens it.
+- **Any change** (a back-dated payment, a new rate, a deleted transfer) works the loan out
+  again from its first day, so the interest entries always match.
+- **Close** = write off what is still owed on a date (an expense when lent, income when
+  borrowed); **reopen** removes the write-off.
+- `/api/accounts` lists loan accounts too (`loan_direction`, `closed`, `closed_on`); net
+  worth is the sum of all balances. `PUT /api/accounts/{id}` on a loan answers 409
+  `use_loans`; entries can't use a loan account (422 `loan_account`); a transfer between
+  two loans is refused (422 `two_loans`).
 
 | Call | Notes |
 |---|---|
-| `GET /api/loans` | `{totals: {lent, borrowed, overdue_count, open_count}, items}`, open loans first |
-| `GET /api/loans/{id}` | the loan with `repayments` (newest first) |
-| `POST /api/loans` | body `{direction: "LENT"|"BORROWED", person, amount, account_id, date, due_date?, rate?, rate_period?, note?}`; 422 `future_date`, `due_before_start` |
-| `PUT /api/loans/{id}` | same body; 409 `loan_has_repayments` if the direction, amount, date or interest change once it has repayments |
-| `DELETE /api/loans/{id}` | removes its repayments and their interest entries too |
-| `GET /api/loans/{id}/split?amount=&date=&replacing=` | preview: `{amount, interest, principal, left_after, total_due}` |
-| `POST /api/loans/{id}/repayments` | body `{amount, account_id, date}`; returns the loan; 422 `more_than_outstanding` (`total_due`), `date_too_early` |
-| `PUT` / `DELETE /api/loans/{id}/repayments/{rid}` | the latest repayment only (409 `not_latest`); returns the loan |
+| `GET /api/loans` | `{totals, items}`; each item is a `LoanOut` (below) |
+| `GET /api/loans/match?direction=&name=&rate=...` | the open loan a new one would join (same direction, same name ignoring a trailing number, same terms), or `null` |
+| `GET /api/loans/{id}` | one `LoanOut` |
+| `POST /api/loans` | `{direction, name, amount, date, account_id?, rate?, rate_period?, interest_kind?, interest_day?, due_date?, note?, loan_account_id?, new_loan?}`. With `loan_account_id`: money added to that loan; a written-off loan is opened again (422 `direction_mismatch`, `need_account`). Without it, when an open loan matches: **409 `same_loan`** with `loan_account_id`, `name`, `owed`, so the app can ask "add to it or make a new loan?"; send `new_loan: true` for a new one (named "Ravi 2"). No `account_id`: an existing loan, entered as its opening amount (no money moves). Returns the `LoanOut` (201). |
+| `PUT /api/loans/{id}` | the terms (`name, rate, rate_period, interest_kind, interest_day, due_date, note`); `opening` and `start_date` only for a loan entered without moving money. Interest is worked out again. |
+| `DELETE /api/loans/{id}` | the loan account with its transfers and interest entries (204) |
+| `GET /api/loans/{id}/split?amount=&date=&replacing=` | preview of a payment: `{amount, interest, principal, owed_before, left_after}` |
+| `POST /api/loans/{id}/payments` | `{amount, account_id, date, kind: "PAYMENT"|"TOPUP", note?}`: money back (or given more); a transfer with its split |
+| `POST /api/loans/{id}/close` | `{date}`: write off what is owed then; 409 `loan_closed` |
+| `POST /api/loans/{id}/reopen` | removes the write-off; 409 `not_written_off` |
 
-Each loan carries where it stands today: `principal_left`, `interest_due`, `total_due`,
-`interest_total`, `repaid`, `closed` (fully repaid), `overdue` (the due date has passed and
-something is still owed) and `days_overdue`. `GET /api/summary` returns the same `loans`
-totals for the Home screen.
+`LoanOut`: `id, name, direction, balance, owed, principal, interest_unpaid, interest_pending
+(added at the next interest day), total_due, interest_total, given_total, repaid_total, rate,
+rate_period, interest_kind, interest_day, start_date, due_date, note, opening, overdue,
+days_overdue, closed, close_kind (SETTLED | WRITTEN_OFF), closed_on, payment_count, created_by`.
+
+Transfers that touch a loan carry `loan_interest` and `loan_principal` (the split).
+
+### `GET /api/accounts/{id}/statement?period=&from=&to=` — one account's statement
+
+For any account, loans included. `period` as elsewhere (default `all`). Returns
+`{account, range, opening_balance, closing_balance, money_in, money_out, rows, loan}`:
+rows newest first, each `{kind: OPENING|INCOME|EXPENSE|TRANSFER_IN|TRANSFER_OUT, id, date,
+amount (+ in, − out), balance (running), note, category_id, other_account_id, auto,
+loan_interest, loan_principal, created_by}`. `loan` is the `LoanOut` for a loan account.
 
 ---
 
@@ -577,6 +620,29 @@ The loop, from the frontend's point of view:
 3. After a save, keep the entry id for 10 seconds. "Undo" → `DELETE /api/transactions/{id}?reason=undo`.
 
 Yes / no / undo / close words are recognised on the frontend (as in the prototype), not by the server.
+
+**Loans, transfers, statements, books and sharing (10 Dec).** On a fresh turn (nothing
+pending) the server first tries `app/ai/money_talk.py`, rule-based, English, Tamil and
+Tanglish ("lent 5000 to Ravi at 2% a month", "ரவி 2000 திருப்பி கொடுத்தான்", "how much
+interest did I pay this year", "switch to amma book", "how do I share my book"). Its replies
+use three more shapes:
+
+- `action: "confirm", op: "call"` with `call: {method, path, body, done_text, open}`: a loan,
+  payment, top-up, transfer, rate change, close, reopen or delete. "Yes" → the app calls
+  `method /api{path}` with `body`, then says `done_text` and offers `open` (`{id}` = the id
+  the call returned) as a button. Nothing is saved before that.
+- `action: "info"` with `links: [{label, to?, book_id?}]`: an answer (what Ravi owes, loan
+  interest paid / received, overdue loans, net worth, a statement's totals, the open book,
+  members, my role). A link opens a screen (`to`) or switches book (`book_id`).
+- `action: "control"`, `intent: "open"`, `target` a path (`/accounts/loans/new`,
+  `/accounts/loans/7`, `/accounts/transfer`, `/settings/books`, `/settings/family`,
+  `/accounts/new`, `/accounts`) with `prefill`: something with a detail missing ("lent money to
+  Ravi" — how much?) or that only a screen can do (a new book, an invite link). The screen opens
+  with what was said filled in. `intent: "switch_book"`, `target_id`: the book to open.
+
+A viewer gets `action: "error"`, `error_code: "read_only"` for anything that would change the book; questions
+are answered. Normal entries ("home loan EMI 18500", "rent 15000 by bank transfer", "FD
+interest 500") are not taken by these rules and go on as before.
 
 ### `POST /api/ai`
 

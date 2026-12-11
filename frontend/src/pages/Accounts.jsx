@@ -9,9 +9,10 @@ import TransferIcon from "../assets/svgs/transfer.svg?react";
 import Alert from "../components/Alert.jsx";
 import MaybeLink from "../components/MaybeLink.jsx";
 import PageLoader from "../components/PageLoader.jsx";
+import { LoanRow } from "./Loans.jsx";
 import useFlashMessage from "../hooks/useFlashMessage.js";
 import { useSession } from "../session/SessionContext.jsx";
-import { ACCOUNT_TYPES, accountName, accountTypeName } from "../utils/accounts.js";
+import { ACCOUNT_TYPES, accountName, accountTypeName, isLoanAccount } from "../utils/accounts.js";
 import { formatDate } from "../utils/date.js";
 import { accountIcon } from "../utils/icons.js";
 import { formatINR } from "../utils/money.js";
@@ -19,16 +20,28 @@ import { formatINR } from "../utils/money.js";
 // Account types that are listed but not available yet (bank loans, investments).
 const COMING_SOON = ACCOUNT_TYPES.filter((t) => t.comingSoon);
 
-// Under a credit card that owes money: when it is to be paid, or that the date has passed.
-export function CardDue({ owed, dueDate, overdue, autopay }) {
+// Under a credit card that owes money: when it is to be paid, or that the date has passed,
+// and (a card with a bill day) the current bill: amount, minimum and what is still unpaid.
+export function CardDue({ owed, dueDate, overdue, bill }) {
   const { t } = useTranslation();
   if (!dueDate || !owed) return null;
+  const billLeft = bill && bill.unpaid > 0;
   return (
-    <span className="acc-type">
-      {t(overdue ? "accounts.wasDueOn" : "accounts.dueOn", { date: formatDate(dueDate) })}
-      {overdue && <span className="badge badge-overdue">{t("accounts.overdue")}</span>}
-      {autopay && <span className="badge">{t("accounts.autopay")}</span>}
-    </span>
+    <>
+      <span className="acc-type">
+        {t(overdue ? "accounts.wasDueOn" : "accounts.dueOn", { date: formatDate(dueDate) })}
+        {overdue && <span className="badge badge-overdue">{t("accounts.overdue")}</span>}
+      </span>
+      {billLeft && (
+        <span className="acc-type">
+          {t(bill.paid > 0 ? "accounts.billLinePaid" : "accounts.billLine", {
+            amount: formatINR(bill.amount),
+            min: formatINR(bill.min_due),
+            left: formatINR(bill.unpaid),
+          })}
+        </span>
+      )}
+    </>
   );
 }
 
@@ -45,6 +58,7 @@ function Balance({ account }) {
 export default function Accounts() {
   const [accounts, setAccounts] = useState(null); // null while loading
   const [loans, setLoans] = useState(null); // { lent, borrowed, overdue_count, open_count }
+  const [loanItems, setLoanItems] = useState([]); // every loan account, open first
   const [loadFailed, setLoadFailed] = useState(false);
   const { t } = useTranslation();
   const { can } = useSession();
@@ -58,7 +72,11 @@ export default function Accounts() {
       .then((data) => !cancelled && setAccounts(data))
       .catch(() => !cancelled && setLoadFailed(true));
     getLoans()
-      .then((data) => !cancelled && setLoans(data.totals))
+      .then((data) => {
+        if (cancelled) return;
+        setLoans(data.totals);
+        setLoanItems(data.items);
+      })
       .catch(() => {}); // the Loans row then just shows no figures
     return () => {
       cancelled = true;
@@ -73,6 +91,10 @@ export default function Accounts() {
     return <PageLoader />;
   }
 
+  // Loans are accounts too: they count in the net worth and are listed under Loans.
+  const netWorth = accounts.reduce((sum, a) => sum + a.balance, 0);
+  const listed = accounts.filter((a) => !isLoanAccount(a) && !a.closed);
+
   return (
     <div className="page">
       {message && (
@@ -81,15 +103,24 @@ export default function Accounts() {
         </Alert>
       )}
 
-      {accounts.length === 0 && <p className="muted">{t("accounts.none")}</p>}
-
       {accounts.length > 0 && (
+        <div className="totals single net-worth-card" title={t("statement.netWorthHint")}>
+          <div>
+            <span>{t("statement.netWorth")}</span>
+            <strong className={netWorth < 0 ? "neg" : undefined}>{formatINR(netWorth)}</strong>
+          </div>
+        </div>
+      )}
+
+      {listed.length === 0 && <p className="muted">{t("accounts.none")}</p>}
+
+      {listed.length > 0 && (
         <ul className="acc-list">
-          {accounts.map((account) => {
+          {listed.map((account) => {
             const { Icon, color } = accountIcon(account);
             return (
               <li key={account.id}>
-                <MaybeLink to={can.manage ? `/accounts/${account.id}/edit` : null} className="acc-row">
+                <MaybeLink to={`/accounts/${account.id}`} className="acc-row">
                   <span className="opt-ico big" style={{ "--ico": color }}>
                     <Icon />
                   </span>
@@ -99,19 +130,28 @@ export default function Accounts() {
                       {account.is_default && <span className="badge badge-accent">{t("accounts.default")}</span>}
                     </span>
                     <span className="acc-type">{accountTypeName(account.type)}</span>
-                    <CardDue owed={account.balance < 0} dueDate={account.due_date} overdue={account.overdue} autopay={account.autopay} />
+                    <CardDue owed={account.balance < 0} dueDate={account.due_date} overdue={account.overdue} bill={account.bill} />
                   </span>
                   <Balance account={account} />
-                  {can.manage && (
-                    <span className="acc-arrow">
-                      <ChevronRightIcon />
-                    </span>
-                  )}
+                  <span className="acc-arrow">
+                    <ChevronRightIcon />
+                  </span>
                 </MaybeLink>
               </li>
             );
           })}
         </ul>
+      )}
+
+      {loanItems.length > 0 && (
+        <section className="section" aria-labelledby="loan-accounts-title">
+          <h2 id="loan-accounts-title">{t("accounts.loanAccounts")}</h2>
+          <ul className="acc-list">
+            {loanItems.map((loan) => (
+              <LoanRow key={loan.id} loan={loan} />
+            ))}
+          </ul>
+        </section>
       )}
 
       {can.manage ? (
@@ -126,7 +166,7 @@ export default function Accounts() {
       <section className="section" aria-labelledby="more-title">
         <h2 id="more-title">{t("accounts.moreTitle")}</h2>
         <ul className="acc-list">
-          {can.write && accounts.length > 1 && (
+          {can.write && listed.length > 1 && (
             <li>
               <Link to="/accounts/transfer" className="acc-row">
                 <span className="opt-ico big" style={{ "--ico": "#475569" }}>

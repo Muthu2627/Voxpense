@@ -30,7 +30,7 @@ Data is kept in a Docker volume between restarts. `docker compose down -v` wipes
 
 - **Transfers**: move money between two accounts (bank to cash, bank to card) from Accounts or the Add screen. Both balances change; it is not counted as spent or income.
 - **Loans with people** (Accounts › Loans): record money you lent or borrowed, with or without simple interest (a rate per month or per year), a due date and repayments. A repayment pays the interest due first, then the loan; only the interest counts as income or expense. A loan past its due date shows an **Overdue** badge.
-- **Credit cards**: set the bill date, payment due date and auto-pay on the card's account. Accounts and Home show "Due on …", and Overdue once the date has passed with money still owed.
+- **Credit cards**: set the bill date, payment due date, and optionally the interest a month and the late fee. Accounts and Home show the current bill, its minimum and "Due on …", and Overdue once the date has passed with the bill not fully paid. A bill not paid in full gets interest on the next bill date; less than the minimum paid gets the late fee.
 
 ### Sending the login code by email
 

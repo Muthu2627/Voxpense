@@ -20,7 +20,7 @@ def test_a_new_book_starts_with_cash_and_the_categories(client):
     shop = me["books"][1]
     meta = client.get("/api/meta", headers=_h(shop["id"])).json()
     assert [(a["name"], a["is_default"]) for a in meta["accounts"]] == [("Cash", True)]
-    assert len(meta["categories"]) == 30 and meta["book"] == {"id": shop["id"], "name": "Shop", "role": "OWNER", "member_count": 1}
+    assert len(meta["categories"]) == 31 and meta["book"] == {"id": shop["id"], "name": "Shop", "role": "OWNER", "member_count": 1}
     assert client.get("/api/transactions", params={"period": "all"}, headers=_h(shop["id"])).json()["count"] == 0
     # the first book still has its sample data
     assert client.get("/api/transactions", params={"period": "all"}).json()["count"] > 0

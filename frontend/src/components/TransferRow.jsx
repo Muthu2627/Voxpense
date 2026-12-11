@@ -17,6 +17,8 @@ export default function TransferRow({ transfer, from, to, back, showDate = false
   const details = [
     showDate && formatDayHeading(transfer.date),
     transfer.note,
+    transfer.loan_interest > 0 &&
+      t("loans.splitShort", { interest: formatINR(transfer.loan_interest), principal: formatINR(transfer.loan_principal) }),
     shared && transfer.created_by && t("entries.addedBy", { name: transfer.created_by.name }),
   ]
     .filter(Boolean)
