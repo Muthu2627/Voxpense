@@ -345,11 +345,8 @@ export default function Entries() {
           <p className="range-line">{range.from ? `${periodName} · ${formatRange(range.from, range.to)}` : t("entries.allEntries")}</p>
 
           {/* the list on screen may still be the other kind for a moment after the switch */}
-          {result.transfers ? (
-            <p className="muted small">{t("transfer.hint")}</p>
-          ) : (
-            <Totals type={type} income={totals.income} spent={totals.expense} />
-          )}
+          {/* transfers are not spent or income, so they have no totals */}
+          {!result.transfers && <Totals type={type} income={totals.income} spent={totals.expense} />}
 
           {days.length === 0 ? (
             <p className="empty">

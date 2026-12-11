@@ -685,12 +685,13 @@ class OtpRequestOut(BaseModel):
 class BookSettings(BaseModel):
     """A person's own settings inside one book."""
 
-    lang: Literal["en", "ta"] = "en"
     auto_listen: bool = False
     read_aloud: bool = True
 
 
 class BookSettingsPatch(BaseModel):
+    # Sent by the device with its other choices. Used once, at sign-up, as the new
+    # person's language; it is not a book setting (PATCH /api/auth/me changes it).
     lang: Literal["en", "ta"] | None = None
     auto_listen: bool | None = None
     read_aloud: bool | None = None
@@ -706,6 +707,7 @@ class UserOut(ApiModel):
     id: int
     email: str
     name: str
+    lang: Literal["en", "ta"] = "en"  # the app language, the same in every book
 
 
 class BookOut(BaseModel):
@@ -736,7 +738,10 @@ class MeOut(BaseModel):
 
 
 class ProfileIn(BaseModel):
-    name: str = Field(min_length=1, max_length=60)
+    """What a person changes about themself; send only what changes."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=60)
+    lang: Literal["en", "ta"] | None = None
 
     @field_validator("name", mode="before")
     @classmethod

@@ -1625,18 +1625,42 @@ button.say-cta { border: 2px solid var(--accent); }
   color: var(--ink-2);
 }
 
-/* On a phone the top bar has two rows: the page title with Settings, and under
-   it the book, full width. Side by side they ran into each other on long
-   titles ("Transactions", "Family sharing"). */
-.topbar { flex-wrap: wrap; }
-
+/* On a phone, Home's top bar shows the open book where the title would be: its
+   name and an arrow, to switch books. Other screens show their title only. */
 .book-switch.compact {
-  order: 3; /* after the title and the Settings button: its own row */
-  flex: 1 0 100%;
+  flex: 1 1 0;
   min-width: 0;
 }
 
-.book-switch.compact .dropdown-btn { min-height: 44px; }
+.book-switch.compact .dropdown { display: inline-block; max-width: 100%; vertical-align: middle; }
+
+.book-switch.compact .dropdown-btn {
+  width: auto;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 4px 12px 4px 16px;
+  gap: 6px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--sunk);
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+
+/* the list of books keeps a readable width, whatever the pill's */
+.book-switch.compact .dropdown-list { right: auto; min-width: min(260px, calc(100vw - 32px)); }
+
+/* "Home" is still the page's heading for screen readers */
+@media (max-width: 899.98px) {
+  .topbar-title h1.home-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
 
 @media (min-width: 900px) {
   .book-switch.compact { display: none; } /* the sidebar has it */

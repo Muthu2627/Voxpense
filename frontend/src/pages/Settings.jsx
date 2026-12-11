@@ -23,9 +23,9 @@ import { getLastRecording } from "../voice/record.js";
 const COMING_SOON = ["settings.categories"];
 
 // Settings has two kinds of things:
-//   - about the person: their name, signing out, their books and family sharing;
-//   - their settings in the OPEN book (language, voice): saved on the server for this
-//     person in this book, so another book, or another person in this one, has its own.
+//   - about the person: their name, the app language, signing out, their books and sharing;
+//   - their settings in the OPEN book (voice): saved on the server for this person in
+//     this book, so another book, or another person in this one, has its own.
 
 export default function Settings() {
   const { t, i18n } = useTranslation();
@@ -50,7 +50,7 @@ export default function Settings() {
     }
     setSaving(true);
     try {
-      session.accept(await updateProfile(wanted));
+      session.accept(await updateProfile({ name: wanted }));
       setMessage(t("profile.saved"));
     } catch (error) {
       setNameError(errorMessage(error, "profile.saveFailed"));
@@ -129,6 +129,29 @@ export default function Settings() {
             onChange={(e) => { setName(e.target.value); setNameError(""); }} />
           <small id="p-name-hint">{t("profile.signedInAs", { email: user.email })}</small>
         </div>
+        {/* the app language is the person's own: the same in every book, on every device */}
+        <div className="field">
+          <span id="lang-title" className="field-label">
+            {t("settings.language")}
+          </span>
+          <div className="seg" role="group" aria-labelledby="lang-title" aria-describedby="lang-help">
+            {LANGUAGES.map(({ code, label }) => (
+              <button
+                key={code}
+                type="button"
+                lang={code} // each name is read out in its own language
+                aria-pressed={i18n.language === code}
+                onClick={() => session.setLanguage(code)}
+              >
+                {label}
+              </button>
+            ))}
+            <button type="button" lang="hi" disabled>
+              {t("settings.hindi")} <span className="badge">{t("common.comingSoon")}</span>
+            </button>
+          </div>
+          <small id="lang-help">{t("settings.languageHelp")}</small>
+        </div>
         <div className="btn-row">
           <button type="button" className="btn btn-ghost" onClick={session.signOut}>
             {t("auth.signOut")}
@@ -168,27 +191,6 @@ export default function Settings() {
       </section>
 
       <p className="callout">{t("settings.forBook", { book: book.name })}</p>
-
-      <section className="card" aria-labelledby="lang-title">
-        <h2 id="lang-title">{t("settings.language")}</h2>
-        <div className="seg" role="group" aria-labelledby="lang-title">
-          {LANGUAGES.map(({ code, label }) => (
-            <button
-              key={code}
-              type="button"
-              lang={code} // each name is read out in its own language
-              aria-pressed={i18n.language === code}
-              onClick={() => session.updateSettings({ lang: code })}
-            >
-              {label}
-            </button>
-          ))}
-          <button type="button" lang="hi" disabled>
-            {t("settings.hindi")} <span className="badge">{t("common.comingSoon")}</span>
-          </button>
-        </div>
-        <p className="muted small">{t("settings.languageHelp")}</p>
-      </section>
 
       <section className="card" aria-labelledby="voice-title">
         <h2 id="voice-title">{t("settings.voice")}</h2>

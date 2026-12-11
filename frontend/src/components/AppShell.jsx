@@ -28,6 +28,7 @@ export default function AppShell() {
   const location = useLocation();
   const { pathname, search } = location;
   const current = [...ROUTES, ...SUB_ROUTES].find((r) => matchPath(r.path, pathname));
+  const onHome = current?.id === "home";
 
   const voiceOpen = location.state?.voice === true;
   const voiceChanged = useRef(false); // an entry was saved or undone while the panel was open
@@ -134,9 +135,11 @@ export default function AppShell() {
           <header className="topbar">
             <div className="topbar-title">
               <Logo className="topbar-logo" aria-hidden="true" />
-              <h1>{current && current.id !== "speak" ? t(current.title) : "Voxpense"}</h1>
+              {/* On a phone, Home shows the open book here in place of its title; that is
+                  where books are switched. Other screens show their title only. */}
+              <h1 className={onHome ? "home-title" : undefined}>{current && current.id !== "speak" ? t(current.title) : "Voxpense"}</h1>
+              {onHome && <BookSwitcher id="top-book" compact />}
             </div>
-            <BookSwitcher id="top-book" compact />
             <NavLink to={SETTINGS.path} className="topbar-btn" aria-label={t(SETTINGS.label)}>
               <SETTINGS.Icon />
             </NavLink>

@@ -41,7 +41,17 @@ const PREF_KEY = "voxpense.sttEngine";
 const FIREFOX_OK_KEY = "voxpense.firefoxSpeechOk"; // the user has seen the note and agreed to set it up
 
 let serverStt = false; // POST /api/stt works (GET /api/meta: stt_available)
-let browserBroken = IS_BRAVE; // the browser's recogniser failed in this visit
+// The browser's recogniser failed. Remembered for this tab (sessionStorage), so a reload
+// goes straight to recording instead of failing, and explaining, all over again.
+const BROKEN_KEY = "voxpense.browserSttBroken";
+function wasBroken() {
+  try {
+    return sessionStorage.getItem(BROKEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+let browserBroken = IS_BRAVE || wasBroken();
 
 /** Called once /api/meta has loaded. */
 export function setServerStt(available) {
@@ -265,8 +275,15 @@ export function listen({ lang, onText, onEnd, onError, onBusy, onLevel, onSpeech
     const declined = ["network", "service-not-allowed", "language-not-supported"].includes(event.error) ||
       (IS_FIREFOX && event.error === "not-allowed");
     if (declined && recordWay(lang) !== "none") {
+      // Said once: a second recogniser that was closing can report the same failure.
+      const first = !browserBroken;
       browserBroken = true;
-      onError?.("switched");
+      try {
+        sessionStorage.setItem(BROKEN_KEY, "1");
+      } catch {
+        // remembered for this page only
+      }
+      if (first) onError?.("switched");
       return;
     }
     if (IS_FIREFOX && declined) {

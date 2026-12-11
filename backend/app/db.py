@@ -195,6 +195,7 @@ _LATER_COLUMNS = [
     ("categories", "key", "VARCHAR(40)"),
     ("ai_requests", "reply", "TEXT"),
     ("ai_requests", "misses", "INTEGER NOT NULL DEFAULT 0"),
+    ("users", "lang", "VARCHAR(8) NOT NULL DEFAULT 'en'"),
     # loan accounts (December 2026): a loan is an account, see app/loans.py
     ("accounts", "loan_direction", "VARCHAR(20)"),
     ("accounts", "rate_bp", "INTEGER NOT NULL DEFAULT 0"),
@@ -378,3 +379,9 @@ def _add_missing_columns() -> None:
         for table, column, sql_type in _LATER_COLUMNS:
             if table in tables and column not in {c["name"] for c in inspector.get_columns(table)}:
                 conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}"))
+                if (table, column) == ("users", "lang") and "book_members" in tables:
+                    # The language used to be kept per book: anyone who had Tamil in a book keeps Tamil.
+                    conn.execute(text(
+                        "UPDATE users SET lang = 'ta' WHERE id IN "
+                        "(SELECT user_id FROM book_members WHERE json_extract(settings, '$.lang') = 'ta')"
+                    ))

@@ -20,11 +20,12 @@ from __future__ import annotations
 import secrets
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import auth, books, mailer
+from ..config import settings
 from ..db import get_db
 from ..deps import BookCtx, book_ctx, current_user
 from ..errors import ApiError
@@ -187,8 +188,25 @@ def list_invites(book_id: int, user: User = Depends(current_user), db: Session =
     return [invite_out(i) for i in rows]
 
 
+def _join_link(request: Request, code: str) -> str:
+    """The link in an invitation email, or "" when the app's address isn't known.
+
+    APP_URL is the address. On a developer's machine, where it is usually not set, the
+    address the inviter's browser is on is used. Never on a public server: there the
+    browser's word is not trusted to choose where an email from Voxpense points.
+    """
+    base = settings.app_url
+    if not base and settings.app_env != "production":
+        origin = request.headers.get("origin", "").rstrip("/")
+        if origin.startswith(("http://", "https://")):
+            base = origin
+    return f"{base}/join/{code}" if base else ""
+
+
 @router.post("/books/{book_id}/invites", response_model=InviteOut, status_code=201)
-def invite(book_id: int, body: InviteIn, user: User = Depends(current_user), db: Session = Depends(get_db)) -> InviteOut:
+def invite(
+    book_id: int, body: InviteIn, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> InviteOut:
     member = _as_owner(db, book_id, user)
     email = auth.clean_email(body.email) if body.email else None
     if email:
@@ -211,7 +229,7 @@ def invite(book_id: int, body: InviteIn, user: User = Depends(current_user), db:
     db.add(row)
     db.commit()
     if email:
-        mailer.send_invite(email, user.name, member.book.name, body.role.value, row.code)
+        mailer.send_invite(email, user.name, member.book.name, body.role.value, row.code, _join_link(request, row.code))
     return invite_out(row)
 
 

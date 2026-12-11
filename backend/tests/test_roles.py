@@ -104,4 +104,4 @@ def test_member_voice_cannot_change_others_entries_or_add_accounts(client, other
 @pytest.mark.parametrize("role", ["MEMBER", "VIEWER"])
 def test_settings_are_open_to_every_role(client, other, role):
     h = _join(client, other, role)
-    assert other.patch("/api/settings", json={"lang": "ta"}, headers=h).json()["lang"] == "ta"
+    assert other.patch("/api/settings", json={"auto_listen": True}, headers=h).json()["auto_listen"] is True

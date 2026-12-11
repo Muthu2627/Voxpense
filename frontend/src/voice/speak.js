@@ -36,11 +36,13 @@ function voicesReady() {
 function deviceVoice(lang) {
   const tag = lang === "ta" ? "ta-IN" : "en-IN";
   const norm = (v) => v.lang.replace("_", "-").toLowerCase();
-  return (
-    voices.find((v) => norm(v) === tag.toLowerCase()) ||
-    voices.find((v) => norm(v).startsWith(lang)) ||
-    null
-  );
+  const exact = voices.filter((v) => norm(v) === tag.toLowerCase());
+  const loose = voices.filter((v) => norm(v).startsWith(lang));
+  // A voice on the device before one streamed from the internet: the streamed ones
+  // (Chrome's "Google ..." voices) stutter and break off when the connection or the
+  // machine is busy.
+  const local = (list) => list.find((v) => v.localService);
+  return local(exact) || local(loose) || exact[0] || loose[0] || null;
 }
 
 /** Which voice a reply in `lang` will use: "device", "bundled" or "none". */
@@ -160,20 +162,37 @@ const alive = new Set();
 let lastCancel = 0;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Split a reply into pieces of at most ~180 characters, at sentence or comma breaks. */
+/**
+ * Split a reply into pieces of at most ~180 characters, at sentence or comma breaks.
+ * Short sentences stay together in one piece: each piece is a separate utterance, and
+ * the join between two is where the voice stumbles ("Good morning, Shobana." then a
+ * broken "What shall I note down?").
+ */
 export function chunks(text, max = 180) {
   const sentences = text.match(/[^.?!।;]+[.?!।;]*\s*/g) || [text];
   const out = [];
+  let piece = "";
+  const flush = () => {
+    if (piece) out.push(piece);
+    piece = "";
+  };
   for (const raw of sentences) {
     let part = raw.trim();
+    if (!part) continue;
+    if (piece && piece.length + 1 + part.length <= max) {
+      piece += ` ${part}`;
+      continue;
+    }
+    flush();
     while (part.length > max) {
       const cut = Math.max(part.lastIndexOf(", ", max), part.lastIndexOf(" ", max));
       const at = cut > 40 ? cut + 1 : max;
       out.push(part.slice(0, at).trim());
       part = part.slice(at).trim();
     }
-    if (part) out.push(part);
+    piece = part;
   }
+  flush();
   return out;
 }
 
