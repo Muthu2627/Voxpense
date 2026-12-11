@@ -3,6 +3,7 @@ import {
   getMe,
   logout,
   onUnauthorized,
+  updateProfile,
   updateSettings as saveSettings,
 } from "../api/index.js";
 import i18n from "../i18n/index.js";
@@ -11,17 +12,17 @@ import { getAutoListen, getBookId, getReadAloud, setAutoListen, setBookId, setRe
 // Who is signed in, which book is open, and what they may do in it.
 //
 //   status     "loading" | "anon" (show the login screen) | "ready" | "error" (server unreachable)
-//   user       { id, email, name }
+//   user       { id, email, name, lang }  lang: the app language, the same in every book
 //   books      [{ id, name, role, member_count, settings }]  the books this person is in
 //   book       the open one; its id goes to the server with every call (X-Book-Id)
 //   role       "OWNER" | "MEMBER" | "VIEWER" in the open book
 //   can        { write, manage, edit(entry) }  what the role allows
-//   settings   this person's settings in the open book: { lang, auto_listen, read_aloud }
+//   settings   this person's settings in the open book: { auto_listen, read_aloud }
 //   invites    invitations addressed to this person's email
 //
 // Settings belong to the person in the book and live on the server. When a book
-// opens they are applied here (language, and the copies in utils/prefs.js that
-// the voice code reads).
+// opens they are applied here (the copies in utils/prefs.js that the voice code
+// reads). The language is the person's own and is applied when they are loaded.
 
 const SessionContext = createContext(null);
 
@@ -38,7 +39,10 @@ function applySettings(settings) {
   if (!settings) return;
   setAutoListen(Boolean(settings.auto_listen));
   setReadAloud(settings.read_aloud !== false);
-  if (settings.lang && i18n.language !== settings.lang) i18n.changeLanguage(settings.lang);
+}
+
+function applyLanguage(lang) {
+  if (lang && i18n.language !== lang) i18n.changeLanguage(lang);
 }
 
 function pickBook(books, wantedId) {
@@ -59,6 +63,7 @@ export function SessionProvider({ children }) {
     setBookId(book?.id ?? null); // before the screens render: their calls carry this id
     setOpenBook(book?.id ?? null);
     applySettings(book?.settings);
+    applyLanguage(data.user?.lang);
     latest.current = data;
     setMe(data);
     setStatus("ready");
@@ -112,6 +117,17 @@ export function SessionProvider({ children }) {
       accept,
       switchBook(id) {
         if (me) accept(me, id);
+      },
+      /** Change my app language, in every book: shown at once, then saved on the server. */
+      setLanguage(lang) {
+        const now = latest.current;
+        if (!now) return Promise.resolve();
+        applyLanguage(lang);
+        latest.current = { ...now, user: { ...now.user, lang } };
+        setMe(latest.current);
+        // not saved (offline?): the choice still holds on this device until the next load
+        saving.current = saving.current.then(() => updateProfile({ lang })).catch(() => {});
+        return saving.current;
       },
       /** Change my settings in the open book: shown at once, then saved on the server. */
       updateSettings(patch) {

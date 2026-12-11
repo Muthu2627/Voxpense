@@ -91,9 +91,9 @@ export function getMe() {
   return request("GET", "/auth/me");
 }
 
-/** PATCH /api/auth/me — change my name. */
-export function updateProfile(name) {
-  return request("PATCH", "/auth/me", { body: { name } });
+/** PATCH /api/auth/me — change my name or my app language: { name?, lang? }. */
+export function updateProfile(patch) {
+  return request("PATCH", "/auth/me", { body: patch });
 }
 
 /** POST /api/auth/logout */
@@ -161,7 +161,7 @@ export function answerInvite(inviteId, accept, settings) {
   return request("POST", `/invites/${inviteId}/${accept ? "accept" : "decline"}`, { body: accept ? { settings } : undefined });
 }
 
-/** PATCH /api/settings — my settings in the current book: { lang?, auto_listen?, read_aloud? }. */
+/** PATCH /api/settings — my settings in the current book: { auto_listen?, read_aloud? }. */
 export function updateSettings(patch) {
   return request("PATCH", "/settings", { body: patch });
 }

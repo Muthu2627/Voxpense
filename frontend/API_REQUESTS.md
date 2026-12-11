@@ -106,4 +106,5 @@ Built together with the server on this branch, so nothing is outstanding. The co
 - the session cookie (no token in the page), and `401 auth_required` to show the login screen;
 - `X-Book-Id` on every data call, sent from `src/api/index.js`;
 - `created_by` on transactions for "added by", and `book.role` in `/api/meta` and `/api/auth/me` for hiding what a role cannot do (the server enforces the same rules);
-- `GET/PATCH /api/settings` for language, auto-listen and read-aloud per person per book.
+- `GET/PATCH /api/settings` for auto-listen and read-aloud per person per book.
+- `PATCH /api/auth/me {lang}` for the app language, per person (the same in every book).

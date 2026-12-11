@@ -108,6 +108,8 @@ class User(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     email: Mapped[str] = mapped_column(String(254), nullable=False, unique=True)  # always lower case
     name: Mapped[str] = mapped_column(String(60), nullable=False)
+    # The app language this person reads: "en" or "ta". Theirs in every book, on every device.
+    lang: Mapped[str] = mapped_column(String(8), nullable=False, default="en", server_default="en")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -164,7 +166,7 @@ class BookMember(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     role: Mapped[Role] = mapped_column(_enum(Role), nullable=False)
     joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
-    # This person's settings in this book: {"lang": "en"|"ta", "auto_listen": bool, "read_aloud": bool}
+    # This person's settings in this book: {"auto_listen": bool, "read_aloud": bool}
     settings: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
 
     book: Mapped[Book] = relationship(back_populates="members")

@@ -150,6 +150,8 @@ export default function VoicePanel({ onClose, onDataChanged }) {
   const lastHeardRef = useRef(Date.now()); // the last time anything was said, typed or replied
   const micOffRef = useRef(false); // the user tapped the mic off: don't reopen it by itself
   const busy = useRef(false);
+  const welcomedRef = useRef(false); // the welcome has been read (or wasn't going to be)
+  const speakingRef = useRef(0); // replies being read aloud right now: listening waits for them
   const queuedRef = useRef(null); // { raw, how } said or typed while a request was in flight
   const stopListenRef = useRef(null);
   const autoSendRef = useRef(null);
@@ -192,8 +194,12 @@ export default function VoicePanel({ onClose, onDataChanged }) {
     stop?.();
   }, []);
 
-  const startListening = useCallback(() => {
+  // byTap: the person tapped the microphone, which may cut a reply short. Every other
+  // start waits: opening the microphone while a reply is read aloud silences or breaks
+  // the voice, and say() opens it by itself once the reply has been read.
+  const startListening = useCallback((byTap = false) => {
     if (!canListen(lang) || busy.current || !mounted.current) return;
+    if (speakingRef.current > 0 && !byTap) return;
     if (listenEngine(lang) === "local" && whisperState(lang) === "loading") return; // reopened once it's ready
     // Firefox's own recogniser asks for a one-time set-up the first time: explain it before the
     // popup appears, and wait for the user to choose (the buttons start it, or switch to typing).
@@ -229,7 +235,7 @@ export default function VoicePanel({ onClose, onDataChanged }) {
         if (modeRef.current === "speech" && !micOffRef.current && !busy.current &&
             Date.now() - lastHeardRef.current < KEEP_LISTENING_MS) {
           setTimeout(() => {
-            if (mounted.current && !stopListenRef.current && !busy.current && !micOffRef.current) {
+            if (mounted.current && !stopListenRef.current && !busy.current && !micOffRef.current && speakingRef.current === 0) {
               startListeningRef.current();
             }
           }, 250);
@@ -270,9 +276,19 @@ export default function VoicePanel({ onClose, onDataChanged }) {
       if (readAloudRef.current && text) {
         stopListening();
         setStatus("speaking");
-        const used = await speak(text, inLang, {
-          onProgress: (pct) => mounted.current && setVoicePct(pct < 100 ? pct : null),
-        });
+        speakingRef.current += 1;
+        let used;
+        try {
+          used = await speak(text, inLang, {
+            onProgress: (pct) => mounted.current && setVoicePct(pct < 100 ? pct : null),
+          });
+        } finally {
+          speakingRef.current -= 1;
+        }
+        if (!mounted.current) return;
+        // The last word is still coming out of the speakers when the browser says it has
+        // finished; opening the microphone at that instant clips it.
+        await new Promise((resolve) => setTimeout(resolve, 300));
         if (!mounted.current) return;
         setVoicePct(null);
         if (used === "none" && !textOnlyShown.current) {
@@ -489,7 +505,7 @@ export default function VoicePanel({ onClose, onDataChanged }) {
         return;
       }
       if (out.intent === "set_language" && (out.target === "en" || out.target === "ta")) {
-        i18n.changeLanguage(out.target);
+        session.setLanguage(out.target); // saved for this person, in every book
         add({ from: "bot", kind: "info", text: out.speak_text });
         say(out.speak_text, { inLang: out.target });
         return;
@@ -670,13 +686,19 @@ export default function VoicePanel({ onClose, onDataChanged }) {
       // someone who can only view the book is asked what they want to know instead
       const welcome = `${greeting} ${t(session.can.write ? "voice.noteDown" : "voice.viewerAsk")}`;
       add({ from: "bot", kind: "info", text: `${welcome} ${t(session.can.write ? "voice.hello" : "voice.viewerHello")}` });
-      if (modeRef.current === "speech") say(welcome);
+      // The speech model is loaded after the welcome, not during it: loading it makes the
+      // machine busy enough to break up the voice.
+      const loadModel = () => {
+        welcomedRef.current = true;
+        if (mounted.current && listenEngine(lang) === "local") preloadWhisper(lang);
+      };
+      if (modeRef.current === "speech") say(welcome).finally(loadModel);
+      else loadModel();
       inputRef.current?.focus(); // Wispr Flow types into whatever box has focus
     }, 0);
     const silence = setTimeout(() => {
       if (!heardRef.current && !busy.current && mounted.current) {
-        add({ from: "bot", kind: "info", text: t("voice.noSpeech") });
-        say(t("voice.noSpeech"));
+        say(t("voice.noSpeech")); // spoken only: the chat keeps just the welcome
       }
     }, SILENCE_MS);
 
@@ -703,11 +725,16 @@ export default function VoicePanel({ onClose, onDataChanged }) {
       if (s.pct != null) setSttPct(s.pct < 100 ? s.pct : null);
       if (s.ready || s.failed) {
         setSttPct(null);
-        // the model is ready: start listening now if Speak mode was waiting for it
-        if (modeRef.current === "speech" && !micOffRef.current && !busy.current) startListeningRef.current();
+        // The model is ready: start listening now if Speak mode was waiting for it. Not in
+        // the middle of a reply being read (the welcome, usually): starting to listen
+        // silences the voice, and say() opens the microphone itself when it has finished.
+        if (modeRef.current === "speech" && !micOffRef.current && !busy.current && speakingRef.current === 0) {
+          startListeningRef.current();
+        }
       }
     });
-    if (listenEngine(lang) === "local") preloadWhisper(lang);
+    // (when the panel opens this waits for the welcome: see the greeting above)
+    if (welcomedRef.current && listenEngine(lang) === "local") preloadWhisper(lang);
     return off;
   }, [lang]);
 
@@ -864,7 +891,7 @@ export default function VoicePanel({ onClose, onDataChanged }) {
                       acceptFirefoxSetup();
                       micOffRef.current = false;
                       lastHeardRef.current = Date.now();
-                      startListening(); // a tap: Firefox shows its set-up popup now
+                      startListening(true); // a tap: Firefox shows its set-up popup now
                     }}
                     onFirefoxType={() => changeMode("text")}
                     busy={locked}
@@ -917,7 +944,7 @@ export default function VoicePanel({ onClose, onDataChanged }) {
                     micOffRef.current = false;
                     lastHeardRef.current = Date.now();
                     if (firefoxNeedsSetupNote(lang)) acceptFirefoxSetup(); // tapping the mic is a yes
-                    startListening();
+                    startListening(true);
                   }
                 }}
                 disabled={locked}

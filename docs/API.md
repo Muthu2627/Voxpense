@@ -24,7 +24,7 @@ Every endpoint except `GET /api/health` and `/api/auth/request-otp|verify` needs
 | `POST /api/auth/request-otp {email}` | Makes a 6-digit code (10 minutes, 5 tries). `{delivery: "email" \| "screen", is_new, code?}`. `code` is only returned when the server has no email set up. `429 otp_wait` (30 s between codes for one email), `429 otp_limit` (ten codes an hour for one email; `minutes` says when to try again). |
 | `POST /api/auth/verify {email, code, name?, settings?}` | Signs in. The first time, `name` is required (`422 name_required`) and the person's first book is created. `400 otp_invalid` (with `tries_left`), `400 otp_expired`. Returns the `me` body. |
 | `GET /api/auth/me` | `{user: {id, email, name}, books: [{id, name, role, member_count, settings}], invites: [...], max_books: 3}` |
-| `PATCH /api/auth/me {name}` · `POST /api/auth/logout` | Rename yourself · sign out (204). |
+| `PATCH /api/auth/me {name?, lang?}` · `POST /api/auth/logout` | Change your name or app language (`en` / `ta`, the same in every book) · sign out (204). |
 | `POST /api/books {name, settings?}` | New book with Cash + the categories. `409 book_limit` when already in 3 books (created or joined). Returns `me`. |
 | `PATCH /api/books/{id} {name}` · `DELETE /api/books/{id}` | Owner only. Deleting removes its data for everyone; `409 last_book` for your only book. Returns `me`. |
 | `GET /api/books/{id}/members` | `[{user_id, name, email, role, is_you}]` |
@@ -35,7 +35,7 @@ Every endpoint except `GET /api/health` and `/api/auth/request-otp|verify` needs
 | `GET /api/invites/{code}` | `{book_name, role, invited_by, already_member}` |
 | `POST /api/invites/accept {code, settings?}` | Join with a code. `404 invite_invalid`, `410 invite_expired`, `409 book_limit`, `409 already_member`. |
 | `POST /api/invites/{id}/accept` · `/decline` | Answer an invitation addressed to your email. |
-| `GET` / `PATCH /api/settings {lang?, auto_listen?, read_aloud?}` | Your own settings in the current book (any role). |
+| `GET` / `PATCH /api/settings {auto_listen?, read_aloud?}` | Your own settings in the current book (any role). |
 
 Changes to existing shapes: `GET /api/meta` adds `book {id, name, role, member_count}`, `user {id, name}` and `settings`; a transaction adds `created_by: {id, name} | null`; `POST /api/admin/reset` now empties and fills **only the current book** and is owner only; `/api/ai` can answer `error_code` `read_only`, `owner_only` or `not_your_entry`.
 

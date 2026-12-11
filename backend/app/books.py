@@ -17,17 +17,17 @@ from .seed import clear_book, ensure_baseline
 MAX_BOOKS = 3
 
 # A person's own settings inside a book, with the values a new membership starts from.
-DEFAULT_SETTINGS = {"lang": "en", "auto_listen": False, "read_aloud": True}
+# (The app language is the person's own, in every book: User.lang.)
+DEFAULT_SETTINGS = {"auto_listen": False, "read_aloud": True}
 
 
 def clean_settings(values: dict | None, base: dict | None = None) -> dict:
     """Known keys only, with the right types; unknown or wrong values are dropped."""
-    out = dict(DEFAULT_SETTINGS, **(base or {}))
-    for key, value in (values or {}).items():
-        if key == "lang" and value in ("en", "ta"):
-            out[key] = value
-        elif key in ("auto_listen", "read_aloud") and isinstance(value, bool):
-            out[key] = value
+    out = dict(DEFAULT_SETTINGS)
+    for source in (base, values):
+        for key, value in (source or {}).items():
+            if key in DEFAULT_SETTINGS and isinstance(value, bool):
+                out[key] = value
     return out
 
 

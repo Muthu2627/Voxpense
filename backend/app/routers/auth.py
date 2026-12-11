@@ -113,7 +113,8 @@ def verify(body: OtpVerifyIn, response: Response, db: Session = Depends(get_db))
         raise ApiError(422, "Tell us your name to finish signing up.", "name_required", field="name")
     auth.check_code(db, email, body.code)
     if user is None:
-        user = User(email=email, name=name)
+        # a new person starts in the language the sign-in screen was in
+        user = User(email=email, name=name, lang=(body.settings.lang if body.settings and body.settings.lang else "en"))
         db.add(user)
         db.commit()
         device = body.settings.model_dump(exclude_none=True) if body.settings else None
@@ -129,7 +130,10 @@ def me(user: User = Depends(current_user), db: Session = Depends(get_db)) -> MeO
 
 @router.patch("/me", response_model=MeOut)
 def update_me(body: ProfileIn, user: User = Depends(current_user), db: Session = Depends(get_db)) -> MeOut:
-    user.name = body.name
+    if body.name is not None:
+        user.name = body.name
+    if body.lang is not None:
+        user.lang = body.lang
     db.commit()
     return me_out(db, user)
 
