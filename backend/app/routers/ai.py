@@ -1,6 +1,6 @@
 """POST /api/ai: the voice loop.
 
-    text -> [understander: Gemini -> Gemma -> parser] -> ToolCall -> validate against the DB
+    text -> [understander: Gemini -> backup Gemini -> parser] -> ToolCall -> validate against the DB
          -> ask (something missing) | confirm (complete card or cards) | answer (a question)
             | control (yes / no / undo / close said in words) | error
 
@@ -24,6 +24,7 @@ cards are confirmed together. The frontend sends them back as `pending_items`.
 
 from __future__ import annotations
 
+import logging
 import re
 import time
 from datetime import date
@@ -34,6 +35,7 @@ from sqlalchemy.orm import Session
 
 from ..ai import templates as tpl
 from ..ai.engine import AccountRef, CategoryRef, Context, ToolCall, get_understander
+from ..ai.wording import get_answer_writer, spoken
 from ..db import get_db
 from . import ai_money
 from ..deps import BookCtx, book_ctx
@@ -52,6 +54,7 @@ from ..models import Account, AccountType, AiRequest, Category, EntryKind, Reque
 from ..schemas import AiIn, AiOut, Answer, Card, DateRange, EntryRow, NewAccount, Option, SpendRow, paise, rupees
 
 router = APIRouter(prefix="/api", tags=["ai"], dependencies=[Depends(book_ctx)])
+log = logging.getLogger("voxpense.ai")
 
 # a tapped button while a loan, payment or transfer is being built -> the detail it fills
 _MONEY_PICKS = {"loan": "loan_id", "to_account": "to_id", "from_account": "from_id", "account": "account_id"}
@@ -360,9 +363,14 @@ def _batch(db: Session, req: AiRequest, cards: list[Card], ctx: Context, engine:
 
 
 def _answer(db: Session, req: AiRequest, args: dict, ctx: Context, engine: str) -> AiOut:
-    """Questions are answered by the ledger. The AI only told us *what* was asked."""
+    """Questions are answered by the ledger. The AI only told us *what* was asked.
+
+    The numbers are computed here and a template sentence is built; then, with a key,
+    Gemini may reword that answer from the same facts (app/ai/wording.py), and the
+    template stays as the fallback."""
     lang = ctx.lang
     metric = args.get("metric") or "total_expense"
+    period = period_name = None  # set for period questions (spending, income, ...)
     account_id = args.get("account_id")
     category_id = args.get("category_id")
     if account_id is not None and db.get(Account, int(account_id)) is None:
@@ -473,7 +481,80 @@ def _answer(db: Session, req: AiRequest, args: dict, ctx: Context, engine: str) 
 
     req.action = "fetch"
     req.outcome = RequestOutcome.ANSWERED
-    return AiOut(action="answer", request_id=req.id, engine=engine, speak_text=_cap(speak), answer=answer)
+    speak, wording = _cap(speak), "template"
+    writer = get_answer_writer()
+    if writer is not None:
+        try:
+            facts = _answer_facts(db, answer, ctx, period, period_name, account_id, category_id, speak)
+            written = writer.write(facts, lang)
+        except Exception as exc:  # noqa: BLE001 - the wording is a nicety: never lose the answer
+            log.warning("answer wording failed: %s: %s", type(exc).__name__, exc)
+            written = None
+        if written:
+            speak, wording = _cap(spoken(written, lang)), "ai"
+    return AiOut(action="answer", request_id=req.id, engine=engine, speak_text=speak, answer=answer, wording=wording)
+
+
+# The previous period of each period, for "more than last month" style comparisons.
+_PREVIOUS = {"today": "yesterday", "week": "prevWeek", "month": "lastMonth"}
+_COMPARED = ("total_expense", "total_income", "left", "count")
+
+
+def _answer_facts(db: Session, answer: Answer, ctx: Context, period: str | None, period_name: str | None,
+                  account_id: int | None, category_id: int | None, plain: str) -> dict:
+    """What Gemini may say, and nothing else: the computed answer, names in the user's
+    language, and (for totals) the same figure for the previous period."""
+    lang = ctx.lang
+    names = tpl.PERIOD_NAMES.get(lang, tpl.PERIOD_NAMES["en"])
+    cat_name = lambda cid: tpl.name_of(db.get(Category, cid), lang)  # noqa: E731
+    acc_name = lambda aid: tpl.name_of(db.get(Account, aid), lang)  # noqa: E731
+    facts: dict = {"language": "Tamil" if lang == "ta" else "English", "question": answer.metric,
+                   "plain_answer": plain}
+    if period_name:
+        facts["period"] = period_name
+    metric = answer.metric
+    if metric == "balance":
+        facts["account"] = acc_name(answer.account_id)
+        facts["owed_rupees" if answer.amount < 0 else "balance_rupees"] = abs(answer.amount)
+    elif metric == "total_balance":
+        facts["owed_rupees" if answer.amount < 0 else "total_balance_rupees"] = abs(answer.amount)
+        facts["accounts"] = [{"account": acc_name(r.id), ("owed_rupees" if r.amount < 0 else "balance_rupees"): abs(r.amount)}
+                             for r in answer.breakdown[:4]]
+    elif metric == "count":
+        facts["entries"] = answer.count
+    elif metric == "left":
+        facts["left_rupees" if answer.amount >= 0 else "overspent_rupees"] = abs(answer.amount)
+    else:
+        facts["amount_rupees"] = abs(answer.amount)
+        if answer.category_id and metric not in ("largest_expense", "smallest_expense", "largest_income",
+                                                 "smallest_income"):
+            facts["category"] = cat_name(answer.category_id)
+    if metric in ("largest_expense", "smallest_expense", "largest_income", "smallest_income") and answer.amount:
+        facts["category"] = cat_name(answer.category_id) if answer.category_id else None
+        facts["account"] = acc_name(answer.account_id) if answer.account_id else None
+        facts["date"] = tpl.say_date(answer.date, ctx.today, lang) if answer.date else None
+        facts["note"] = answer.note
+    if metric in ("total_expense", "total_income", "left", "count") and account_id:
+        facts["account"] = acc_name(account_id)
+    if metric in ("total_expense", "top_category", "lowest_category", "top_income_category",
+                  "lowest_income_category") and answer.breakdown:
+        facts["top_categories"] = [{"category": cat_name(r.id), "amount_rupees": r.amount, "share_percent": r.share}
+                                   for r in answer.breakdown[:3]]
+    # The same figure for the previous period: the one comparison worth saying out loud.
+    if metric in _COMPARED and period in _PREVIOUS and answer.range is not None:
+        start, end = resolve_period(_PREVIOUS[period])
+        income, expense, count = totals_paise(db, start, end, account_id, category_id)
+        previous = {"total_expense": rupees(expense), "total_income": rupees(income),
+                    "left": rupees(income - expense), "count": count}[metric]
+        current = answer.count if metric == "count" else answer.amount
+        facts["previous_period"] = names[_PREVIOUS[period]]
+        facts["previous_entries" if metric == "count" else "previous_amount_rupees"] = abs(previous)
+        if metric == "left":
+            facts["previous_result"] = "saved" if previous >= 0 else "overspent"
+        diff = round(current - previous, 2)
+        facts["difference" if metric == "count" else "difference_rupees"] = abs(diff)
+        facts["change"] = "more" if diff > 0 else "less" if diff < 0 else "same"
+    return {k: v for k, v in facts.items() if v is not None}
 
 
 # --- changing or deleting a saved entry ------------------------------------------------
@@ -744,7 +825,7 @@ def understand(body: AiIn, db: Session = Depends(get_db), who: BookCtx = Depends
 
     try:
         call: ToolCall | None = understander.understand(body.text, ctx)
-    except Exception as exc:  # noqa: BLE001 - Gemini/Gemma down: never crash the voice panel
+    except Exception as exc:  # noqa: BLE001 - every model down: never crash the voice panel
         from ..ai.gemini import AiBusy
 
         if not isinstance(exc, AiBusy):
@@ -753,7 +834,7 @@ def understand(body: AiIn, db: Session = Depends(get_db), who: BookCtx = Depends
         return done(AiOut(action="error", request_id=req.id, engine=engine, error_code="ai_busy",
                           speak_text=tpl.t("ai_busy", body.lang)))
 
-    # With a key, Gemini may have been skipped for Gemma or the parser: log the one that answered.
+    # With a key, Gemini may have been skipped for the backup or the parser: log the one that answered.
     engine = understander.name
     req.engine = engine
 

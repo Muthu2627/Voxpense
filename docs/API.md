@@ -97,7 +97,7 @@ No body. Use it to show the "Gemini key not set" label in the voice panel header
 }
 ```
 
-`ai_engine` is `"gemini"` when a key is set, otherwise `"parser"`. `status` becomes `"degraded"` if the database is unreachable.
+`ai_engine` is `"gemini"` when a key is set, otherwise `"parser"`. `stt_available` is `true` with a key (`POST /api/stt`, recording → words). `status` becomes `"degraded"` if the database is unreachable.
 
 ---
 
@@ -113,6 +113,7 @@ No parameters. One call that returns everything the UI needs to boot.
   "default_account_id": 1,
   "ai_engine": "parser",
   "gemini_key_set": false,
+  "stt_available": false,
   "accounts": [
     {
       "id": 1, "name": "Cash", "type": "CASH",
@@ -674,15 +675,18 @@ Response fields (always present: `action`, `request_id`, `engine`, `speak_text`)
 
 | Field | When | Meaning |
 | --- | --- | --- |
-| `engine` | always | `parser` (no key), `gemini` or `gemma` |
+| `engine` | always | `parser` (no key), `gemini`, `gemini-backup` (the second model answered), or `tap` (an option button) |
 | `card` | ask, confirm | the entry so far: `type`, `amount`, `account_id`, `category_id`, `date`, `note`; unknown fields are `null` |
 | `missing` | ask | `amount`, `account` or `category`, asked in that order, one at a time |
 | `options` | ask | `[{id, label}]` for account/category questions, labels in the app language; empty for `amount` |
 | `unusual`, `usual_amount` | confirm | `true` when amount > 10× the category's usual (median) amount; show a warning on the card. `speak_text` already starts with the extra check. |
 | `answer` | answer | `metric` (`total_expense`, `total_income`, `balance`), `period`, `range`, `amount`, `account_id`, `category_id`, `breakdown` (top 5 categories `[{id, amount, share}]`, for total_expense only) |
+| `wording` | answer | `ai` when Gemini wrote `speak_text` from the computed facts, `template` when the fixed sentence was used (no key, `AI_WORDING=false`, no reply within 4 s, or the sentence failed the number check). Show `answer` the same way either way. |
 | `error_code` | error | `not_understood` or `ai_busy` |
 
 The server never saves anything from this call. The card's ids are already validated: they exist and the category's kind matches the type.
+
+**How `speak_text` is written.** Cards, questions back, errors and small talk use fixed sentences (`app/ai/templates.py`), so they are short and predictable. Answers to questions are different: the numbers are computed by the server, then Gemini puts them into one or two natural sentences in the app language, and may add the one comparison the server also computed (the same figure for the previous period: "1310 rupees more than last month") or the top category. Every number in the sentence must appear in the computed facts, else the template sentence is used; the same happens when Gemini takes more than 4 seconds or fails. Digits are turned into words before the sentence is sent, as the templates do, because the Tamil voice reads digits badly. The `answer` object is the same in both cases and is the one to render.
 
 #### Example: a complete sentence
 

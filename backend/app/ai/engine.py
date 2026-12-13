@@ -96,7 +96,7 @@ class ToolCall:
 
 
 class Understander(Protocol):
-    name: str  # "parser", "gemini", "gemma" - stored in the usage log
+    name: str  # "parser", "gemini", "gemini-backup" - stored in the usage log
 
     def understand(self, text: str, ctx: Context) -> ToolCall | None:
         """Return a ToolCall, or None when the sentence was not understood."""
@@ -141,7 +141,7 @@ class ChainUnderstander:
 
 
 def get_understander() -> Understander:
-    """Gemini -> Gemma -> rule-based parser when a key is set; the parser alone otherwise."""
+    """Gemini -> backup Gemini -> rule-based parser when a key is set; the parser alone otherwise."""
     from ..config import settings
     from .parser import RuleBasedParser
 
@@ -154,6 +154,6 @@ def get_understander() -> Understander:
     return ChainUnderstander([
         # The API refuses deadlines under 10 s.
         GeminiUnderstander(key, settings.gemini_model, "gemini", timeout_ms=10000),
-        GeminiUnderstander(key, settings.gemma_model, "gemma", timeout_ms=15000, system_instruction=False),
+        GeminiUnderstander(key, settings.gemini_fallback_model, "gemini-backup", timeout_ms=15000),
         RuleBasedParser(),
     ])

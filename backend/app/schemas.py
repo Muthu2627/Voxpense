@@ -596,8 +596,8 @@ class AiOut(BaseModel):
     # info: a spoken answer or guidance about loans, transfers, books or sharing, with `links`.
     action: Literal["ask", "confirm", "answer", "error", "control", "chat", "info"]
     request_id: int
-    engine: str  # "parser", "gemini", "gemma"
-    speak_text: str  # read aloud by the phone; fixed template, never AI-written
+    engine: str  # "parser", "gemini", "gemini-backup", "tap"
+    speak_text: str  # read aloud by the phone. A fixed template, except answers: see `wording`
     card: Card | None = None  # ask: card so far; confirm: the complete card
     # ask only. loan_name / loan / to_account / from_account / loan_change: about `money`
     missing: Literal["amount", "account", "category", "account_name", "loan_name", "loan", "to_account",
@@ -606,6 +606,9 @@ class AiOut(BaseModel):
     unusual: bool = False  # confirm: amount > 10x the category's usual amount
     usual_amount: int | float | None = None
     answer: Answer | None = None  # answer only
+    # answer only: "ai" when Gemini worded speak_text from the computed facts (numbers checked),
+    # "template" when the fixed sentence was used (no key, AI_WORDING off, too slow, or rejected).
+    wording: Literal["ai", "template"] | None = None
     # error only. balance: a change was refused because it would break the account's balance rule
     # read_only / owner_only / not_your_entry: the person's role in the book does not allow it
     error_code: Literal["not_understood", "ai_busy", "balance", "read_only", "owner_only", "not_your_entry"] | None = None
