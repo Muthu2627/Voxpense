@@ -1612,6 +1612,43 @@ button.say-cta { border: 2px solid var(--accent); }
 
 .callout span { font-weight: 400; }
 
+/* A mobile number box: "+91" shown in front, the ten digits typed large. The two
+   parts read as one box (the border and focus ring belong to the wrapper). */
+.tel-field {
+  display: flex;
+  align-items: stretch;
+  border: 2px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.tel-field:focus-within { border-color: var(--accent); }
+.tel-field.invalid { border-color: var(--expense); }
+
+.tel-prefix {
+  display: flex;
+  align-items: center;
+  padding: 0 12px 0 14px;
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--ink-2);
+  background: var(--sunk);
+  border-right: 2px solid var(--line);
+}
+
+.tel-field .tel-in {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.tel-field .tel-in:focus { outline: none; }
+
 /* ---------- which book is open ---------- */
 .book-switch {
   display: flex;

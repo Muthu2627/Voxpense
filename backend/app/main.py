@@ -4,7 +4,7 @@ One FastAPI app that serves the JSON API under /api and the built React app
 for every other path, so `docker compose up` gives a single site on port 3000.
 
 Startup (the `lifespan` function): create the tables if they do not exist. People
-sign in with an email code (routers/auth.py); each gets their own book, created
+sign in with a code sent to their mobile or email (routers/auth.py); each gets their own book, created
 with a Cash account and the standard categories when they sign up (books.py).
 Sample entries are never loaded by themselves; POST /api/admin/reset loads them
 into the current book on demand. A background job adds loan interest that fell due,
@@ -39,8 +39,9 @@ async def lifespan(_app: FastAPI):
     job = asyncio.create_task(daily_interest()) if os.environ.get("VOXPENSE_JOBS", "1") != "0" else None
     if settings.otp_on_screen:
         log.warning(
-            "Email is not set up (SMTP_HOST, SMTP_USER, SMTP_PASSWORD): login codes are shown on the "
-            "login screen, so anyone can sign in as any email. Set them before putting this server online."
+            "Neither SMS (MC_CUSTOMER_ID, MC_PASSWORD) nor email (SMTP_HOST, SMTP_USER, SMTP_PASSWORD) is set "
+            "up: login codes are shown on the login screen, so anyone can sign in as anyone. Set one before "
+            "putting this server online."
         )
     yield
     if job is not None:
@@ -79,6 +80,7 @@ def health() -> dict:
         "db": db_status,
         "ai_engine": get_understander().name,
         "gemini_key_set": settings.gemini_key_set,
+        "sms": settings.sms_enabled,
         "email": settings.email_enabled,
         "version": app.version,
     }

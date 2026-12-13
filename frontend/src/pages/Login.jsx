@@ -1,27 +1,32 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, useLocation } from "react-router-dom";
-import { requestOtp, verifyOtp } from "../api/index.js";
+import { getAuthMethods, requestOtp, verifyOtp } from "../api/index.js";
 import Logo from "../assets/svgs/logo.svg?react";
 import Alert from "../components/Alert.jsx";
 import Required from "../components/Required.jsx";
 import { LANGUAGES } from "../i18n/index.js";
 import { deviceSettings, useSession } from "../session/SessionContext.jsx";
 import { errorMessage } from "../utils/errors.js";
-
-const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+import { cleanPhone, formatPhone, typedPhone } from "../utils/phone.js";
 
 // Sign up and sign in are one flow, in two steps:
-//   1. email            -> the server sends a 6-digit code to it
+//   1. mobile number (the default) or email  -> the server texts / emails a 6-digit code
 //   2. code (+ name the first time)  -> signed in, and it stays signed in
-// When the server has no email set up, the code can't be sent: the server hands
-// it back and it is shown here, so a fresh copy of the app still works.
+// GET /api/auth/methods says which of the two this server can send; a way it can't is
+// not offered. When it can send neither, the code is handed back and shown here, so a
+// fresh copy of the app still works.
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
 export default function Login() {
   const { t, i18n } = useTranslation();
   const session = useSession();
   const location = useLocation();
 
-  const [step, setStep] = useState("email");
+  const [step, setStep] = useState("who"); // "who" (number or email) | "code"
+  const [method, setMethod] = useState("phone"); // "phone" | "email": which box is shown
+  const [methods, setMethods] = useState(null); // from the server: what each way does, or "off"
+  const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
@@ -29,14 +34,30 @@ export default function Login() {
   const [errors, setErrors] = useState({});
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
-  // Seconds until another code can be asked for THE SAME email (the server allows one
-  // every 30 s per address). Only the second screen shows it, on "Send a new code".
+  // Seconds until another code can be asked for THE SAME login (the server says how
+  // long: 60 s by SMS, 30 s otherwise). Only the second screen shows it, on "Send a new code".
   const [wait, setWait] = useState(0);
-  const [sentTo, setSentTo] = useState(""); // the address the last code went to
+  // Where the last code went: { phone: "+91..." } or { email }, as the server wants it back.
+  const [sentTo, setSentTo] = useState(null);
 
+  const phoneRef = useRef(null);
   const emailRef = useRef(null);
   const codeRef = useRef(null);
   const nameRef = useRef(null);
+
+  useEffect(() => {
+    let gone = false;
+    getAuthMethods()
+      .then((data) => {
+        if (gone) return;
+        setMethods(data);
+        setMethod(data.default);
+      })
+      .catch(() => {}); // unreachable: the number box stays, and sending will say so
+    return () => {
+      gone = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (wait <= 0) return undefined;
@@ -54,36 +75,52 @@ export default function Login() {
     return <Navigate to={from ? { pathname: from.pathname, search: from.search } : "/"} state={from?.state ?? null} replace />;
   }
 
-  const errorList = [errors.email, errors.name, errors.code, failure].filter(Boolean);
+  const errorList = [errors.phone, errors.email, errors.name, errors.code, failure].filter(Boolean);
   const clear = (field) => {
     setFailure("");
     setErrors((current) => (current[field] ? { ...current, [field]: undefined } : current));
   };
 
+  const other = method === "phone" ? "email" : "phone";
+  const canSwitch = methods && methods[other] !== "off";
+  const sentLabel = sentTo?.phone ? formatPhone(sentTo.phone) : sentTo?.email || "";
+
+  /** { phone } or { email } from the box that is shown, or null after marking the error. */
+  function whoTyped() {
+    if (method === "phone") {
+      const number = cleanPhone(phone);
+      if (number) return { phone: number };
+      setErrors({ phone: t("auth.needPhone") });
+      phoneRef.current?.focus();
+      return null;
+    }
+    const address = email.trim().toLowerCase();
+    if (EMAIL.test(address)) return { email: address };
+    setErrors({ email: t("auth.needEmail") });
+    emailRef.current?.focus();
+    return null;
+  }
+
   async function sendCode(event) {
     event?.preventDefault();
     setFailure("");
-    const address = email.trim();
-    if (!EMAIL.test(address)) {
-      setErrors({ email: t("auth.needEmail") });
-      emailRef.current?.focus();
-      return;
-    }
+    const who = step === "who" ? whoTyped() : sentTo; // "Send a new code" goes to the same place
+    if (!who) return;
     setErrors({});
-    // Back from "Change email" with the same address, and its code is still fresh:
+    // Back from "Change number" with the same login, and its code is still fresh:
     // no new code is needed, the one already sent still works.
-    if (step === "email" && sent && address.toLowerCase() === sentTo && wait > 0) {
+    if (step === "who" && sent && sentTo && who.phone === sentTo.phone && who.email === sentTo.email && wait > 0) {
       setStep("code");
       return;
     }
     setBusy(true);
     try {
-      const result = await requestOtp(address);
+      const result = await requestOtp(who);
       setSent(result);
-      setSentTo(address.toLowerCase());
+      setSentTo(who);
       setCode("");
       setStep("code");
-      setWait(30);
+      setWait(result.resend_in ?? 30);
     } catch (error) {
       if (error.code === "otp_wait") setWait(error.data?.wait ?? 30);
       setFailure(errorMessage(error, "auth.sendFailed"));
@@ -105,7 +142,7 @@ export default function Login() {
 
     setBusy(true);
     try {
-      const me = await verifyOtp({ email: email.trim(), code: code.trim(), name: name.trim(), settings: deviceSettings() });
+      const me = await verifyOtp({ who: sentTo, code: code.trim(), name: name.trim(), settings: deviceSettings() });
       session.accept(me); // the guard above then leaves this screen
     } catch (error) {
       if (error.code === "name_required") {
@@ -131,11 +168,14 @@ export default function Login() {
           </span>
         </div>
 
-        <h1>{step === "email" ? t("auth.title") : t("auth.codeTitle")}</h1>
+        <h1>{step === "who" ? t("auth.title") : t("auth.codeTitle")}</h1>
         <p className="muted">
-          {step === "email"
-            ? t("auth.intro")
-            : t(sent?.delivery === "screen" ? "auth.codeIntroScreen" : "auth.codeIntro", { email: email.trim() })}
+          {step === "who"
+            ? t(method === "phone" ? "auth.intro" : "auth.introEmail")
+            : t(
+                sent?.delivery === "screen" ? "auth.codeIntroScreen" : sent?.delivery === "email" ? "auth.codeIntroEmail" : "auth.codeIntro",
+                { to: sentLabel }
+              )}
         </p>
 
         {errorList.length > 0 && (
@@ -148,34 +188,73 @@ export default function Login() {
           </Alert>
         )}
 
-        {step === "email" ? (
+        {step === "who" ? (
           <form className="form" noValidate onSubmit={sendCode}>
-            <div className="field">
-              <label htmlFor="l-email">
-                {t("auth.email")} <Required />
-              </label>
-              <input
-                id="l-email"
-                ref={emailRef}
-                className={errors.email ? "text-in invalid" : "text-in"}
-                type="email"
-                inputMode="email"
-                autoComplete="email"
-                autoFocus
-                placeholder="name@example.com"
-                value={email}
-                aria-required="true"
-                aria-invalid={Boolean(errors.email)}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  clear("email");
-                }}
-              />
-            </div>
-            {/* never blocked by the wait: that is about the previous address, and is shown on the next screen */}
+            {method === "phone" ? (
+              <div className="field">
+                <label htmlFor="l-phone">
+                  {t("auth.phone")} <Required />
+                </label>
+                {/* +91 is shown, not typed: the ten digits are all an elder has to key in */}
+                <div className={errors.phone ? "tel-field invalid" : "tel-field"}>
+                  <span className="tel-prefix" aria-hidden="true">
+                    +91
+                  </span>
+                  <input
+                    id="l-phone"
+                    ref={phoneRef}
+                    className="text-in tel-in"
+                    type="tel"
+                    inputMode="numeric"
+                    autoComplete="tel-national"
+                    autoFocus
+                    placeholder="98765 43210"
+                    maxLength={16}
+                    value={phone}
+                    aria-required="true"
+                    aria-invalid={Boolean(errors.phone)}
+                    aria-describedby="l-phone-hint"
+                    onChange={(e) => {
+                      setPhone(typedPhone(e.target.value));
+                      clear("phone");
+                    }}
+                  />
+                </div>
+                <small id="l-phone-hint">{t("auth.phoneHint")}</small>
+              </div>
+            ) : (
+              <div className="field">
+                <label htmlFor="l-email">
+                  {t("auth.email")} <Required />
+                </label>
+                <input
+                  id="l-email"
+                  ref={emailRef}
+                  className={errors.email ? "text-in invalid" : "text-in"}
+                  type="email"
+                  inputMode="email"
+                  autoComplete="email"
+                  autoFocus
+                  placeholder="name@example.com"
+                  value={email}
+                  aria-required="true"
+                  aria-invalid={Boolean(errors.email)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    clear("email");
+                  }}
+                />
+              </div>
+            )}
+            {/* never blocked by the wait: that is about the previous login, and is shown on the next screen */}
             <button type="submit" className="btn btn-primary" disabled={busy}>
               {busy ? t("auth.sending") : t("auth.sendCode")}
             </button>
+            {canSwitch && (
+              <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => { setMethod(other); setErrors({}); setFailure(""); }}>
+                {t(other === "email" ? "auth.useEmail" : "auth.usePhone")}
+              </button>
+            )}
           </form>
         ) : (
           <form className="form" noValidate onSubmit={signIn}>
@@ -237,8 +316,8 @@ export default function Login() {
               {busy ? t("auth.signingIn") : sent?.is_new ? t("auth.createAccount") : t("auth.signIn")}
             </button>
             <div className="btn-row">
-              <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => { setStep("email"); setErrors({}); setFailure(""); }}>
-                {t("auth.changeEmail")}
+              <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => { setStep("who"); setErrors({}); setFailure(""); }}>
+                {t(sentTo?.email ? "auth.changeEmail" : "auth.changePhone")}
               </button>
               <button type="button" className="btn btn-ghost" disabled={busy || wait > 0} onClick={() => sendCode()}>
                 {wait > 0 ? t("auth.resendIn", { seconds: wait }) : t("auth.resend")}

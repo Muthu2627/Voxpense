@@ -42,21 +42,33 @@ class Settings:
         # Also keep the words of requests that went fine? Off by default for privacy.
         self.log_ai_text: bool = _env_bool("LOG_AI_TEXT", False)
 
-        # Login codes by email. With SMTP_HOST, SMTP_USER and SMTP_PASSWORD set (for Gmail:
-        # smtp.gmail.com, the address, and an app password) codes are emailed. Without
-        # them there is no way to send mail, so the code is shown on the login screen
-        # instead; that lets a fresh copy start with no keys, but then anyone can sign in
-        # as any email, so a public server must set the SMTP values.
+        # Login codes. Two ways in, each switched on by its keys:
+        #  - by SMS to a mobile number (the default on the login screen), through Message
+        #    Central (otp.py): MC_CUSTOMER_ID and MC_PASSWORD;
+        #  - by email, through SMTP (mailer.py): SMTP_HOST, SMTP_USER and SMTP_PASSWORD
+        #    (for Gmail: smtp.gmail.com, the address, and an app password).
+        # With neither set there is no way to send a code, so it is shown on the login
+        # screen instead (OTP_ON_SCREEN): a fresh copy starts with no keys, but anyone can
+        # then sign in as anyone, so a public server must set at least one. A way whose keys
+        # are missing while the other's are set is simply not offered (GET /api/auth/methods).
+        self.mc_customer_id: str = os.getenv("MC_CUSTOMER_ID", "").strip()
+        self.mc_password: str = os.getenv("MC_PASSWORD", "").strip()
+        self.mc_country: str = os.getenv("MC_COUNTRY", "").strip().lstrip("+") or "91"
+        self.mc_email: str = os.getenv("MC_EMAIL", "").strip()  # the account's email, optional
         self.smtp_host: str = os.getenv("SMTP_HOST", "").strip()
         self.smtp_port: int = int(os.getenv("SMTP_PORT", "").strip() or 587)
         self.smtp_user: str = os.getenv("SMTP_USER", "").strip()
         self.smtp_password: str = os.getenv("SMTP_PASSWORD", "").strip().replace(" ", "")
         self.smtp_from: str = os.getenv("SMTP_FROM", "").strip() or self.smtp_user
-        self.otp_on_screen: bool = _env_bool("OTP_ON_SCREEN", not self.email_enabled)
+        self.otp_on_screen: bool = _env_bool("OTP_ON_SCREEN", not (self.sms_enabled or self.email_enabled))
         # How long a browser stays signed in without being used.
         self.session_days: int = int(os.getenv("SESSION_DAYS", "").strip() or 90)
         # Where the app is reached, for links in emails (invites). Empty: no link, only the code.
         self.app_url: str = os.getenv("APP_URL", "").strip().rstrip("/")
+
+    @property
+    def sms_enabled(self) -> bool:
+        return bool(self.mc_customer_id and self.mc_password)
 
     @property
     def email_enabled(self) -> bool:

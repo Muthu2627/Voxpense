@@ -14,7 +14,9 @@ const KNOWN = {
   otp_invalid: "auth.codeWrong",
   otp_expired: "auth.codeExpired",
   otp_too_many: "auth.tooMany",
+  sms_failed: "auth.smsFailed",
   email_failed: "auth.emailFailed",
+  method_unavailable: "auth.methodOff",
   // books, roles and sharing
   forbidden: "errors.forbidden",
   not_your_entry: "entry.notYours",
