@@ -10,11 +10,11 @@
 //   2. Where the browser can't (Brave's recogniser always fails, Firefox + Tamil, "Not
 //      Now" on Firefox's set-up, Safari with Siri off): the page records the sentence
 //      (record.js) and it becomes words by
-//      - Whisper inside the browser (whisper.js; no key, one-time download ~77 MB
-//        English / ~250 MB Tamil) when it can use the graphics card (fast, live words), or
-//      - the server (POST /api/stt, Gemini) when the server has the key and Whisper would
-//        be slow (no graphics card, or Firefox, whose graphics card gave Whisper wrong
-//        results), and Whisper on the processor when there is no key.
+//      - the server (POST /api/stt, Gemini) when the server has the key: nothing to
+//        download, and better with Tamil;
+//   3. - only when the server can't (no key, or it fails): Whisper inside the browser
+//        (whisper.js; no key, one-time download ~77 MB English / ~250 MB Tamil; live words
+//        when it can use the graphics card, slow on the processor).
 //      Settings › "Listening in this browser" can force either.
 //
 // Without any of these the panel works by typing or Wispr Flow. All need HTTPS or localhost.
@@ -97,22 +97,10 @@ function recordWay(lang) {
   const pref = sttPreference();
   if (pref === "local" && local) return "local";
   if (pref === "server" && serverStt) return "server";
-  // auto: Whisper when it can be fast (graphics card); else Gemini if there's a key; else Whisper anyway
-  const fastLocal = local && !IS_FIREFOX && whisperDevice(lang) !== "wasm" && hasGpu;
-  if (fastLocal) return "local";
+  // auto: Gemini on the server when it has the key; Whisper only when it hasn't
+  // (the browser's own recogniser comes before both: see useBrowser)
   if (serverStt) return "server";
   return local ? "local" : "none";
-}
-
-// The graphics card can run Whisper (checked once; Firefox is excluded in whisper.js too).
-let hasGpu = false;
-if (typeof navigator !== "undefined" && navigator.gpu?.requestAdapter) {
-  navigator.gpu
-    .requestAdapter()
-    .then((adapter) => {
-      hasGpu = Boolean(adapter);
-    })
-    .catch(() => {});
 }
 
 /** True when this browser records and transcribes instead of using its own recogniser. */
@@ -200,8 +188,17 @@ async function transcribe(samples, lang) {
       console.warn("Whisper failed or was too slow; using the server.", error);
     }
   }
-  const text = await speechToText(encodeWav(samples), lang);
-  return hasWords(text) ? text : "";
+  try {
+    const text = await speechToText(encodeWav(samples), lang);
+    return hasWords(text) ? text : "";
+  } catch (error) {
+    // The server couldn't (busy, over its limit, unreachable): Whisper in the browser is the
+    // last resort, for this sentence. Not after Whisper itself already failed in this visit.
+    if (!canRunWhisper() || whisperState(lang) === "failed" || tooSlow[lang]) throw error;
+    console.warn("The server could not transcribe; using Whisper in the browser.", error);
+    const text = await transcribeLocally(samples.slice(), lang);
+    return hasWords(text) ? text : "";
+  }
 }
 
 let active = null; // the one recogniser running; a new listen() replaces it

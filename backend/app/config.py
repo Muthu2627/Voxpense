@@ -71,6 +71,14 @@ class Settings:
         # Where the app is reached, for links in emails (invites). Empty: no link, only the code.
         self.app_url: str = os.getenv("APP_URL", "").strip().rstrip("/")
 
+        # Reading replies aloud on the server (POST /api/tts), with GEMINI_API_KEY: used by the
+        # page only when the device has no voice for the language.
+        self.gemini_tts_model: str = os.getenv("GEMINI_TTS_MODEL", "").strip() or "gemini-3.8-flash-lite-tts"
+        self.gemini_tts_voice: str = os.getenv("GEMINI_TTS_VOICE", "").strip() or "Kore"
+        # Characters sent to the voice per day (cached replies are free), and where the cache is kept.
+        self.tts_daily_chars: int = int(os.getenv("TTS_DAILY_CHARS", "") or 200_000)
+        self.tts_cache_dir: Path = Path(os.getenv("TTS_CACHE_DIR", "") or BACKEND_DIR / "data" / "tts_cache")
+
     @property
     def sms_enabled(self) -> bool:
         return bool(self.mc_customer_id and self.mc_password)

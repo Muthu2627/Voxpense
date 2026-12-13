@@ -396,6 +396,36 @@ export async function speechToText(wavBytes, lang) {
   return data.text ?? "";
 }
 
+/**
+ * POST /api/tts — a reply read aloud by Gemini's voice on the server, for devices with no
+ * voice of their own. Returns { audio: ArrayBuffer (WAV), voice, cache: "hit" | "miss" }.
+ * Throws ApiError: "tts_unavailable" (no key), "tts_busy", "tts_limit"; status 0 for no
+ * connection or the time limit (a new sentence takes Gemini about 5 seconds).
+ */
+export async function textToSpeech(text, lang, { timeoutMs = 25000 } = {}) {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), timeoutMs);
+  try {
+    const response = await fetch("/api/tts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, lang: lang === "ta" ? "ta" : "en" }),
+      signal: abort.signal,
+    });
+    if (!response.ok) throw new ApiError(response.status, await response.json().catch(() => ({})));
+    return {
+      audio: await response.arrayBuffer(),
+      voice: response.headers.get("X-TTS-Voice"),
+      cache: response.headers.get("X-TTS-Cache"),
+    };
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    throw new ApiError(0, { detail: error.name === "AbortError" ? "The server voice took too long." : String(error) });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** GET /api/ai-requests?limit — the voice usage log, newest first (Settings). */
 export function getAiRequests(limit = 50) {
   return request("GET", "/ai-requests", { query: { limit } });

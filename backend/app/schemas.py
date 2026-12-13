@@ -95,6 +95,7 @@ class MetaOut(ApiModel):
     ai_engine: str  # "gemini" or "parser"
     gemini_key_set: bool
     stt_available: bool = False  # POST /api/stt works (for browsers without their own recogniser)
+    tts_available: bool = False  # POST /api/tts works (Gemini's voice, for devices without a voice)
     book: dict | None = None  # {id, name, role, member_count}: the book this data is from
     user: dict | None = None  # {id, name}: who is signed in
     settings: dict | None = None  # the caller's own settings in this book

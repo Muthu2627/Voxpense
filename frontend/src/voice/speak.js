@@ -1,14 +1,18 @@
 // Reading replies aloud, in this order:
 //   1. the device's own voice for the language (speechSynthesis, free, instant)
-//   2. Tamil only: a bundled Tamil voice (Meta MMS-TTS, run in a worker with
-//      Transformers.js, so the page never freezes). Downloaded once, about 38 MB, on
-//      the first Tamil reply on a device without a Tamil voice; cached after that.
-//      Licence CC-BY-NC: fine for the hackathon, replace before selling.
-//   3. text only: the reply stays on screen.
+//   2. where the device has none (or it stays silent): Gemini's voice on the server
+//      (POST /api/tts), when the server has the Gemini key. About 5 seconds for a new
+//      sentence; repeated sentences come from the server's cache at once.
+//   3. Tamil only, when the server can't: a bundled Tamil voice (Meta MMS-TTS, run in a
+//      worker with Transformers.js, so the page never freezes). Downloaded once, about
+//      38 MB; cached after that. Licence CC-BY-NC: fine for the hackathon, replace
+//      before selling.
+//   4. text only: the reply stays on screen.
 //
 // The server writes amounts in words ("இருநூறு ரூபாய்"), so every voice reads
 // them right; the bundled voice cannot read digits or English letters.
 
+import { textToSpeech } from "../api/index.js";
 import { tamilize } from "./tamilize.js";
 
 const synth = typeof window !== "undefined" ? window.speechSynthesis : null;
@@ -267,10 +271,59 @@ export function stopSpeaking() {
   playing = null;
 }
 
+// ---------- Gemini's voice on the server (POST /api/tts) ----------
+
+let serverTts = false; // the server can read aloud (GET /api/meta: tts_available)
+
+/** Called once /api/meta has loaded. */
+export function setServerTts(available) {
+  serverTts = Boolean(available);
+}
+
+async function fetchServerVoice(text, lang) {
+  const out = await textToSpeech(text, lang);
+  audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+  return audioCtx.decodeAudioData(out.audio.slice(0));
+}
+
+/** Read `text` with the server's voice. Throws when it can't; resolves once read (or stopped). */
+async function speakServer(text, lang, mine) {
+  // Long replies in pieces (the route takes up to 600 characters), all asked for at once
+  // and played in order; a short reply is one piece.
+  const pieces = text.length > 550 ? chunks(text, 500) : [text];
+  const fetches = pieces.map((piece) => fetchServerVoice(piece, lang));
+  fetches.slice(1).forEach((f) => f.catch(() => {})); // a later failure is handled in the loop
+  for (let i = 0; i < fetches.length; i += 1) {
+    let buffer;
+    try {
+      buffer = await fetches[i];
+    } catch (error) {
+      if (i === 0) throw error; // nothing was said yet: the next voice reads the reply
+      return;
+    }
+    if (mine !== generation) return; // stopped while it was being fetched
+    if (audioCtx.state === "suspended") await audioCtx.resume().catch(() => {});
+    await new Promise((resolve) => {
+      const source = audioCtx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(audioCtx.destination);
+      source.onended = resolve;
+      playing = source;
+      source.start();
+    });
+    playing = null;
+    if (mine !== generation) return;
+  }
+}
+
 /**
  * Read `text` aloud in `lang` ("ta" or "en"). Resolves when it has finished,
- * with the voice used: "device", "bundled" or "none" (text only).
+ * with the voice used: "device", "server", "bundled" or "none" (text only).
  *   onProgress(percent) while the bundled Tamil voice downloads the first time.
+ *
+ * Order: the device's own voice; where it has none for the language or stays silent,
+ * Gemini's voice on the server (when it has the key); only then the open-source voice
+ * in the browser (Tamil only); else text only.
  */
 export async function speak(text, lang, { rate = 0.95, onProgress } = {}) {
   stopSpeaking();
@@ -280,10 +333,20 @@ export async function speak(text, lang, { rate = 0.95, onProgress } = {}) {
   if (mine !== generation) return "none"; // stopped meanwhile
   if (kind === "device") {
     if (await speakDevice(text, lang, rate, mine)) return "device";
-    if (lang !== "ta") return "none"; // the browser would not speak: text only
-    // Tamil voice listed but silent: try the bundled voice below.
+    // the browser would not speak (or its Tamil voice is listed but silent): the server next
   }
-  if (kind === "bundled" || (kind === "device" && lang === "ta")) {
+  if (serverTts) {
+    try {
+      await speakServer(text, lang, mine);
+      return "server";
+    } catch (error) {
+      if (mine !== generation) return "none";
+      if (error.code === "tts_unavailable") serverTts = false; // no key after all: don't ask again
+      console.warn("The server voice failed; trying the voice in this browser.", error);
+    }
+  }
+  if (lang !== "ta") return "none"; // no open-source English voice: text only
+  if (kind === "bundled" || kind === "device") {
     try {
       await speakBundled(text, onProgress);
       return "bundled";

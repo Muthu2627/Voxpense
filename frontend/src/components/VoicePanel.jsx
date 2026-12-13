@@ -33,7 +33,7 @@ import {
   setServerStt,
 } from "../voice/listen.js";
 import { onWhisperStatus, preloadWhisper, whisperState } from "../voice/whisper.js";
-import { speak, stopSpeaking } from "../voice/speak.js";
+import { setServerTts, speak, stopSpeaking } from "../voice/speak.js";
 
 // The voice panel: one conversation with the assistant, opened over any screen.
 // Desktop (900px+): a drawer on the right, the page dimmed behind it.
@@ -774,6 +774,7 @@ export default function VoicePanel({ onClose, onDataChanged }) {
       .then((data) => {
         if (!mounted.current) return;
         setServerStt(data.stt_available);
+        setServerTts(data.tts_available);
         setMeta(data);
         setEngine((e) => e ?? data.ai_engine);
       })

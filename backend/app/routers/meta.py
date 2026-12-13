@@ -15,6 +15,7 @@ from ..ledger import accounts_with_balances
 from ..models import Account, Category
 from ..schemas import CategoryOut, MetaOut
 from .stt import stt_available
+from .tts import tts_available
 
 router = APIRouter(prefix="/api", tags=["meta"], dependencies=[Depends(book_ctx)])
 
@@ -34,6 +35,7 @@ def get_meta(db: Session = Depends(get_db), ctx: BookCtx = Depends(book_ctx)) ->
         ai_engine=get_understander().name,
         gemini_key_set=settings.gemini_key_set,
         stt_available=stt_available(),
+        tts_available=tts_available(),
         book={
             "id": ctx.book.id,
             "name": ctx.book.name,

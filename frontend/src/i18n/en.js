@@ -567,7 +567,7 @@ const en = {
     booksTitle: "Books and sharing",
     forBook: "The settings below are yours for “{{book}}”. Each book keeps its own, and they follow you to any device.",
     sttAuto: "Automatic",
-    sttAutoHelp: "Whisper on this device when it can use the graphics card (fast, words appear as you speak); otherwise the server when it has an AI key; otherwise Whisper.",
+    sttAutoHelp: "The server (Gemini) when it has an AI key; otherwise Whisper on this device.",
     whisperFellBack: "On this device didn't work in this visit, so the server is being used. Reason: {{reason}}",
     playLast: "Play my last recording",
     noRecording: "Nothing recorded yet. Speak to Vox first.",
