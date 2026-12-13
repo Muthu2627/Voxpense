@@ -1,17 +1,21 @@
-"""Sending email (login codes, invites) through SMTP, with the standard library.
+"""Sending email (login codes, invites) through SMTP or Brevo's web API, with the standard library.
 
 Each email goes out as plain text plus a designed HTML version (see "how the emails look").
 
 Works with any SMTP account; for Gmail use smtp.gmail.com, port 587, the address
-as SMTP_USER and an app password as SMTP_PASSWORD. When the settings are missing
-nothing is sent and `send()` returns False; callers then show the code on screen.
+as SMTP_USER and an app password as SMTP_PASSWORD. Hosts that block SMTP (Render's
+free plan) set BREVO_API_KEY instead and the mail goes over HTTPS. When the settings
+are missing nothing is sent and `send()` returns False; callers then show the code on screen.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import smtplib
 import ssl
+import urllib.error
+import urllib.request
 from email.message import EmailMessage
 from email.utils import formataddr, parseaddr
 from html import escape
@@ -19,6 +23,8 @@ from html import escape
 from .config import settings
 
 log = logging.getLogger("voxpense.mail")
+
+BREVO_URL = "https://api.brevo.com/v3/smtp/email"
 
 
 # ---------- how the emails look ----------
@@ -126,6 +132,18 @@ def send(to: str, subject: str, body: str, html: str | None = None) -> bool:
     """
     if not settings.email_enabled:
         return False
+    try:
+        if settings.brevo_api_key:
+            _send_by_api(to, subject, body, html)
+        else:
+            _send_by_smtp(to, subject, body, html)
+        return True
+    except Exception as exc:  # noqa: BLE001 - a mail failure must not crash the request
+        log.warning("Could not send email to %s: %s", to, exc)
+        return False
+
+
+def _send_by_smtp(to: str, subject: str, body: str, html: str | None) -> None:
     message = EmailMessage()
     message["From"] = _sender()
     message["To"] = to
@@ -133,20 +151,39 @@ def send(to: str, subject: str, body: str, html: str | None = None) -> bool:
     message.set_content(body)  # for mail programs that show text only
     if html:
         message.add_alternative(html, subtype="html")
+    if settings.smtp_port == 465:
+        with smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, timeout=15, context=ssl.create_default_context()) as smtp:
+            smtp.login(settings.smtp_user, settings.smtp_password)
+            smtp.send_message(message)
+    else:
+        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=15) as smtp:
+            smtp.starttls(context=ssl.create_default_context())
+            smtp.login(settings.smtp_user, settings.smtp_password)
+            smtp.send_message(message)
+
+
+def _send_by_api(to: str, subject: str, body: str, html: str | None) -> None:
+    """Brevo's web API, for hosts that block SMTP. Raises when Brevo refuses the mail."""
+    name, address = parseaddr(settings.smtp_from)
+    mail = {
+        "sender": {"name": name or "Voxpense", "email": address},
+        "to": [{"email": to}],
+        "subject": subject,
+        "textContent": body,
+    }
+    if html:
+        mail["htmlContent"] = html
+    request = urllib.request.Request(
+        BREVO_URL,
+        data=json.dumps(mail).encode(),
+        headers={"api-key": settings.brevo_api_key, "content-type": "application/json", "accept": "application/json"},
+        method="POST",
+    )
     try:
-        if settings.smtp_port == 465:
-            with smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, timeout=15, context=ssl.create_default_context()) as smtp:
-                smtp.login(settings.smtp_user, settings.smtp_password)
-                smtp.send_message(message)
-        else:
-            with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=15) as smtp:
-                smtp.starttls(context=ssl.create_default_context())
-                smtp.login(settings.smtp_user, settings.smtp_password)
-                smtp.send_message(message)
-        return True
-    except Exception as exc:  # noqa: BLE001 - a mail failure must not crash the request
-        log.warning("Could not send email to %s: %s", to, exc)
-        return False
+        with urllib.request.urlopen(request, timeout=15, context=ssl.create_default_context()):
+            pass
+    except urllib.error.HTTPError as exc:  # say why: a wrong key, a sender that isn't verified
+        raise RuntimeError(f"Brevo answered {exc.code}: {exc.read().decode(errors='replace')[:300]}") from None
 
 
 def send_login_code(to: str, code: str) -> bool:

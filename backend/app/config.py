@@ -52,6 +52,10 @@ class Settings:
         self.smtp_user: str = os.getenv("SMTP_USER", "").strip()
         self.smtp_password: str = os.getenv("SMTP_PASSWORD", "").strip().replace(" ", "")
         self.smtp_from: str = os.getenv("SMTP_FROM", "").strip() or self.smtp_user
+        # Some hosts (Render's free plan) block SMTP. With BREVO_API_KEY set, mail goes
+        # through Brevo's web API (HTTPS) instead; the sender is SMTP_FROM or SMTP_USER,
+        # an address verified in Brevo.
+        self.brevo_api_key: str = os.getenv("BREVO_API_KEY", "").strip()
         self.otp_on_screen: bool = _env_bool("OTP_ON_SCREEN", not self.email_enabled)
         # How long a browser stays signed in without being used.
         self.session_days: int = int(os.getenv("SESSION_DAYS", "").strip() or 90)
@@ -60,6 +64,8 @@ class Settings:
 
     @property
     def email_enabled(self) -> bool:
+        if self.brevo_api_key:
+            return bool(self.smtp_from)
         return bool(self.smtp_host and self.smtp_user and self.smtp_password)
 
     @property

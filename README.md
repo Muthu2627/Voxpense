@@ -36,6 +36,8 @@ Data is kept in a Docker volume between restarts. `docker compose down -v` wipes
 
 Without email settings the code is shown on the login screen, which is fine on your own machine but means anyone can sign in as any email. Before putting the app somewhere others can reach, copy `.env.example` to `.env` and fill in `SMTP_HOST`, `SMTP_USER` and `SMTP_PASSWORD` (for Gmail: `smtp.gmail.com`, the address, and an [app password](https://myaccount.google.com/apppasswords)). Codes are then emailed and no longer shown.
 
+Some hosts block SMTP (Render's free plan does, so the code never arrives). There, set `BREVO_API_KEY` (a free [Brevo](https://www.brevo.com) key) and `SMTP_FROM` (an address verified as a sender in Brevo) instead; mail then goes over HTTPS.
+
 ### With a Gemini key (long and mixed-language sentences)
 
 1. Copy `.env.example` to `.env`.

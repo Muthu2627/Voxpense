@@ -11,7 +11,7 @@ import os
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 os.environ["VOXPENSE_JOBS"] = "0"  # no background loan job racing the tests
 os.environ.pop("GEMINI_API_KEY", None)
-for _name in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "OTP_ON_SCREEN"):
+for _name in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "BREVO_API_KEY", "OTP_ON_SCREEN"):
     os.environ.pop(_name, None)
 
 import pytest  # noqa: E402
