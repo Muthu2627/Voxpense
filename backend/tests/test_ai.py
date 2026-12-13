@@ -261,3 +261,12 @@ def test_usage_log_accepts_undone_for_a_voice_edit_taken_back(client):
     res = client.patch(f"/api/ai-requests/{out['request_id']}", json={"outcome": "UNDONE"})
     assert res.status_code == 200 and res.json()["outcome"] == "UNDONE"
     assert client.patch(f"/api/ai-requests/{out['request_id']}", json={"outcome": "CONFIRMED"}).status_code == 422
+
+
+def test_tamil_ways_of_saying_save_are_a_yes():
+    from app.ai.parser import control_intent
+
+    for said in ("சேமிச்சிடு", "சேமிச்சுடு", "சேமித்துவிடு", "சேமிக்கவும்", "சரி சேமிச்சிடு", "save", "Save it.", "சேவ் பண்ணு"):
+        assert control_intent(said) == "confirm", said
+    for said in ("சேவ் பண்ணாத", "dont save", "வேண்டாம்"):
+        assert control_intent(said) == "cancel", said

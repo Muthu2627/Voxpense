@@ -66,9 +66,15 @@ const UNDO_MS = 30000;
 const KEEP_LISTENING_MS = 60000; // mic stays on until this long with nothing said
 
 const WORDS = {
-  yes: ["yes", "yeah", "yep", "ok", "okay", "save", "save it", "confirm", "correct", "sure", "சரி", "ஆமா", "ஆமாம்",
-    "ஆம்", "சேமி", "சேமிங்க", "சேவ்", "ஓகே", "போடு", "போடுங்க", "sari", "seri", "aama", "aamaa", "podu", "haan"],
-  no: ["no", "nope", "cancel", "don't", "வேண்டாம்", "வேணாம்", "இல்லை", "இல்ல", "ரத்து", "venam", "vendam",
+  yes: ["yes", "yeah", "yep", "yup", "ok", "okay", "save", "save it", "confirm", "correct", "sure", "done", "go ahead",
+    "add it", "please save", "save pannu", "save pannunga", "சரி", "ஆமா", "ஆமாம்", "ஆம்", "சேமி", "சேமிங்க", "சேமிச்சிடு",
+    "சேமிச்சுடு", "சேமித்துவிடு", "சேமிக்கவும்", "சேவ்", "சேவ் பண்ணு", "சேவ் பண்ணுங்க", "ஓகே", "ஓக்கே", "எஸ்", "யெஸ்",
+    "போடு", "போடுங்க", "sari", "seri", "aama", "aamaa", "podu", "haan",
+    // What speech-to-text writes when it mishears a lone "save" or "save it". These are only
+    // looked at while a card is waiting for yes or no, so they can't be taken for anything else.
+    "saved", "saves", "saving", "safe", "safe it", "saved it", "saves it", "say it", "sev", "seve", "saif", "shave",
+    "savit", "save its", "save in", "save eat", "சேவு", "ஸேவ்", "சேஃப்", "சேவிட்", "சேவ் இட்", "சேவ் இட்டு"],
+  no: ["no", "nope", "cancel", "don't", "dont", "do not", "வேண்டாம்", "வேணாம்", "இல்லை", "இல்ல", "ரத்து", "venam", "vendam",
     "venaam", "illa", "illai"],
   undo: ["undo", "remove", "remove it", "delete it", "take it back", "அழி", "அழிச்சிடு", "அழிச்சுடு", "அழிங்க",
     "நீக்கு", "நீக்கிடு", "நீக்குங்க", "azhi", "azhichidu"],
@@ -86,6 +92,9 @@ function said(text, list) {
   if (!s || /\d/.test(s) || s.split(" ").length > 4) return false;
   return list.some((w) => s === w || s.startsWith(`${w} `) || s.endsWith(` ${w}`));
 }
+
+// "not correct", "wait, not done": a yes word with a "not" beside it goes to the server instead.
+const NOT_A_YES = /(^| )(not|never|wrong|wait)( |$)/;
 
 function readStored(key, fallback) {
   try {
@@ -715,7 +724,7 @@ export default function VoicePanel({ onClose, onDataChanged }) {
       if (said(text, WORDS.undo) && undoRef.current) return undo();
       // "no" first: "sari illa" (not right) and "ok cancel" start with a yes word
       if (conv.current.awaitingConfirm && said(text, WORDS.no)) return cancel();
-      if (conv.current.awaitingConfirm && said(text, WORDS.yes)) return save();
+      if (conv.current.awaitingConfirm && said(text, WORDS.yes) && !NOT_A_YES.test(norm(text))) return save();
     }
 
     const c = conv.current;
