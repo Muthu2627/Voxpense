@@ -24,6 +24,7 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-}
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
       APP_URL: ${APP_URL:-}
       SESSION_DAYS: ${SESSION_DAYS:-}
     volumes:

@@ -41,6 +41,8 @@ With neither SMS nor email set up the code is shown on the login screen, which i
 
 A way whose keys are missing is simply not offered on the login screen (`GET /api/auth/methods`). On Render, set the same names under the service's Environment tab.
 
+Some hosts block SMTP (Render's free plan does, so the code never arrives). There, set `BREVO_API_KEY` (a free [Brevo](https://www.brevo.com) key) and `SMTP_FROM` (an address verified as a sender in Brevo) instead; mail then goes over HTTPS.
+
 ### With a Gemini key (long and mixed-language sentences)
 
 1. Copy `.env.example` to `.env`.
