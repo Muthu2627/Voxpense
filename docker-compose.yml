@@ -10,8 +10,11 @@ services:
       # and the voice assistant then uses the built-in parser instead of Gemini.
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-}
-      GEMMA_MODEL: ${GEMMA_MODEL:-}
+      GEMINI_FALLBACK_MODEL: ${GEMINI_FALLBACK_MODEL:-}
+      GEMMA_MODEL: ${GEMMA_MODEL:-}  # old name for the same setting
       APP_ENV: ${APP_ENV:-development}
+      AI_WORDING: ${AI_WORDING:-true}  # Gemini words the answers to questions (numbers stay the server's)
+      AI_WORDING_WAIT_MS: ${AI_WORDING_WAIT_MS:-4000}
       LOG_AI_TEXT: ${LOG_AI_TEXT:-false}
       # Login codes by SMS (Message Central) and/or email (SMTP). Both empty: the code is
       # shown on the login screen (see .env.example).

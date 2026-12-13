@@ -461,6 +461,7 @@ const ta = {
     engine: {
       gemini: "AI: Gemini",
       gemma: "AI: Gemma (மாற்று)",
+      "gemini-backup": "AI: Gemini (மாற்று)",
       parser: "எளிய பகுப்பாய்வி · Gemini key இல்லை",
     },
     hello: "என்ன செலவு செய்தீர்கள், என்ன வரவு வந்தது என்று சொல்லுங்கள், அல்லது ஒரு கேள்வி கேளுங்கள்.",
@@ -594,7 +595,7 @@ const ta = {
     },
     action: { create: "பதிவு சேர்", fetch: "கேள்வி", edit: "பதிவு மாற்றம்", delete: "பதிவு நீக்கம்", open: "பக்கம் திற", language: "மொழி மாற்றம்", chat: "பேச்சு", account: "கணக்கு சேர்", find: "பதிவு தேடல்", unknown: "தெளிவில்லை" },
     lang: { en: "ஆங்கிலம்", ta: "தமிழ்", mixed: "தமிழ் + ஆங்கிலம்" },
-    engine: { gemini: "Gemini", gemma: "Gemma (மாற்று)", parser: "எளிய பகுப்பாய்வி", tap: "பொத்தான்" },
+    engine: { gemini: "Gemini", "gemini-backup": "Gemini (மாற்று)", gemma: "Gemma (மாற்று)", parser: "எளிய பகுப்பாய்வி", tap: "பொத்தான்" },
   },
   settings: {
     booksTitle: "புத்தகங்களும் பகிர்வும்",

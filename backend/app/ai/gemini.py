@@ -14,7 +14,7 @@ with exactly one tool call:
 It never calculates totals and never writes reply text: routers/ai.py checks
 every id against the database and builds the reply from templates.py.
 
-engine.get_understander() chains: Gemini -> Gemma -> rule-based parser. A model
+engine.get_understander() chains: Gemini -> backup Gemini -> rule-based parser. A model
 that times out, is rate limited (HTTP 429) or errors raises, and the chain
 moves on to the next one.
 """
@@ -641,7 +641,7 @@ def _client(api_key: str, timeout_ms: int):
 
 
 class GeminiUnderstander:
-    """One Google model (Gemini or Gemma) with function calling."""
+    """One Google model with function calling."""
 
     def __init__(self, api_key: str, model: str = "gemini-3.5-flash-lite", name: str = "gemini",
                  timeout_ms: int = 10000, system_instruction: bool = True) -> None:
@@ -651,7 +651,7 @@ class GeminiUnderstander:
         self.model = model
         self.name = name
         self.timeout_ms = timeout_ms
-        # Some Gemma versions reject a separate system instruction; then it goes in the message.
+        # Gemma rejects a separate system instruction; set False to send it inside the message.
         self.system_instruction = system_instruction
 
     def understand(self, text: str, ctx: Context) -> ToolCall | None:
@@ -672,11 +672,17 @@ class GeminiUnderstander:
         except Exception as exc:  # noqa: BLE001 - 429, 5xx, timeout, bad model name: try the next one
             raise ModelFailed(f"{self.model}: {type(exc).__name__}: {exc}") from exc
 
-        calls = [c for c in (reply.function_calls or []) if c.name]
-        if not calls:
-            return parse_json_reply(reply.text or "")
-        creates = [to_tool_call(c.name, c.args) for c in calls if c.name == "create_transaction"]
-        creates = [c for c in creates if c is not None]
-        if len(creates) > 1:
-            return ToolCall("create_many", {"items": [c.args for c in creates]})
-        return to_tool_call(calls[0].name, calls[0].args)
+        return _reply_to_tool_call(reply)
+
+
+def _reply_to_tool_call(reply) -> ToolCall | None:
+    """The model's function call(s) -> one ToolCall. Several create_transaction calls become
+    create_many. A text-only reply is read as JSON."""
+    calls = [c for c in (reply.function_calls or []) if c.name]
+    if not calls:
+        return parse_json_reply(reply.text or "")
+    creates = [to_tool_call(c.name, c.args) for c in calls if c.name == "create_transaction"]
+    creates = [c for c in creates if c is not None]
+    if len(creates) > 1:
+        return ToolCall("create_many", {"items": [c.args for c in creates]})
+    return to_tool_call(calls[0].name, calls[0].args)

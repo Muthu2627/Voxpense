@@ -21,7 +21,7 @@ Deadline: 30 Nov 11:59 PM. Judges run `docker compose up` on a fresh clone with 
 
 1. **The code calculates, the AI only understands.** Every total, balance and median comes from SQL over saved rows. `/api/ai` never trusts a number the model produced except the amount the user said.
 2. **Nothing is saved by `/api/ai`.** It returns a card; only `POST /api/transactions` writes.
-3. **Works with no key.** Engine selection: Gemini if `GEMINI_API_KEY` set → Gemma on 429 → rule-based parser if no key or both fail. `/api/health` and `/api/meta` report which engine is active so the UI can show "Gemini key not set".
+3. **Works with no key.** Engine selection: Gemini 3.5 Flash-Lite if `GEMINI_API_KEY` set → Gemini 3.1 Flash-Lite on 429 / 5xx / timeout → rule-based parser if no key or both fail. `/api/health` and `/api/meta` report which engine is active so the UI can show "Gemini key not set".
 4. **One default book, no login.** Tables carry no `user_id`/`book_id` for the prototype (roadmap slide).
 5. **Money is integer paise in the DB, rupees in the API.** No float drift; `250` in, `250` out.
 6. **Sample data is loaded only by `POST /api/admin/reset`**, dated relative to today so Home shows a live-looking fortnight. Startup creates just a default Cash account and the categories.
@@ -84,7 +84,7 @@ Index on `(date)`, `(account_id)`, `(category_id)`. Hard delete (undo); audit lo
 | outcome | TEXT | PENDING → CONFIRMED, EDITED, CANCELLED, FAILED, ANSWERED, UNDONE |
 | followups | INTEGER | |
 | edited | BOOLEAN | |
-| engine | TEXT | gemini, gemma, parser |
+| engine | TEXT | gemini, gemini-backup, parser, tap |
 | latency_ms | INTEGER | |
 | transaction_id | FK null | |
 
@@ -140,7 +140,7 @@ Error shape everywhere: `{detail: "message", code: "snake_case", field?: "name"}
 backend/
   app/
     main.py          app factory, CORS (dev only), routers, SPA catch-all
-    config.py        GEMINI_API_KEY, DATABASE_URL, APP_ENV, ALLOW_RESET, LOG_AI_TEXT
+    config.py        GEMINI_API_KEY, DATABASE_URL, APP_ENV, ALLOW_RESET, AI_WORDING, LOG_AI_TEXT
     db.py            engine, SessionLocal, get_db, create_all on startup
     models.py        the four tables
     schemas.py       Pydantic in/out models (rupees ⇄ paise conversion here)
@@ -148,6 +148,8 @@ backend/
     ledger.py        resolve_period(), totals(), balance(), median_amount(), summary()
     routers/         meta.py accounts.py transactions.py summary.py ai.py ai_requests.py admin.py
     ai/              engine.py (Understander protocol + selection)  parser.py  gemini.py  templates.py  ← Muthu
+                     wording.py: Gemini words the answers to questions from the computed facts
+                     (number check, 4 s wait then the template, digits → words before speaking)
   tests/
     conftest.py      TestClient on in-memory SQLite, seeded
     test_accounts.py test_transactions.py test_summary.py test_ai_shell.py

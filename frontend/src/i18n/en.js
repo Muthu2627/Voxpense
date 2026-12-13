@@ -428,6 +428,7 @@ const en = {
     engine: {
       gemini: "AI: Gemini",
       gemma: "AI: Gemma (backup)",
+      "gemini-backup": "AI: Gemini (backup)",
       parser: "Simple parser · Gemini key not set",
     },
     hello: "Tell me what you spent or received, or ask a question.",
@@ -561,7 +562,7 @@ const en = {
     },
     action: { create: "Add entry", fetch: "Question", edit: "Change entry", delete: "Delete entry", open: "Open a page", language: "Change language", chat: "Small talk", account: "Add account", find: "Look up entries", unknown: "Unclear" },
     lang: { en: "English", ta: "Tamil", mixed: "Tamil + English" },
-    engine: { gemini: "Gemini", gemma: "Gemma (backup)", parser: "Simple parser", tap: "Button" },
+    engine: { gemini: "Gemini", "gemini-backup": "Gemini (backup)", gemma: "Gemma (backup)", parser: "Simple parser", tap: "Button" },
   },
   settings: {
     booksTitle: "Books and sharing",

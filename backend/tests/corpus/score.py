@@ -211,8 +211,8 @@ def make_understander(engine: str):
         sys.exit("GEMINI_API_KEY is not set (put it in ..\\.env or the environment).")
     # Free tier: Gemma allows about 3 requests a minute here (each request carries the whole
     # account and category list, and the limit is on tokens per minute); Gemini Flash-Lite 15.
-    if engine == "gemma":
-        return GeminiUnderstander(settings.gemini_api_key, settings.gemma_model, "gemma", 30000, False), 20.0
+    if engine == "backup":
+        return GeminiUnderstander(settings.gemini_api_key, settings.gemini_fallback_model, "gemini-backup", 30000), 4.0
     return GeminiUnderstander(settings.gemini_api_key, settings.gemini_model, "gemini", 10000), 4.1
 
 
@@ -278,7 +278,7 @@ def _load_env_file(path: Path) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--lang", choices=["en", "ta", "both"], default="both")
-    ap.add_argument("--engine", choices=["parser", "gemini", "gemma"], default="parser")
+    ap.add_argument("--engine", choices=["parser", "gemini", "backup"], default="parser")
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--no-variants", action="store_true")
     ap.add_argument("--show", type=int, default=0, help="print this many misses")

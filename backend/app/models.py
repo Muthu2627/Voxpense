@@ -363,7 +363,7 @@ class AiRequest(BookScoped, Base):
     )
     followups: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     edited: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    engine: Mapped[str] = mapped_column(String(16), nullable=False, default="parser")  # gemini, gemma, parser
+    engine: Mapped[str] = mapped_column(String(16), nullable=False, default="parser")  # gemini, gemini-backup, parser, tap
     latency_ms: Mapped[int | None] = mapped_column(Integer)
     # What the user said or typed, one line per turn, exactly as it arrived. Kept for
     # requests that went wrong (not understood, unfinished, cancelled, corrected), so the

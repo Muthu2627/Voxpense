@@ -22,9 +22,13 @@ def _env_bool(name: str, default: bool) -> bool:
 class Settings:
     def __init__(self) -> None:
         self.gemini_api_key: str = os.getenv("GEMINI_API_KEY", "").strip()
-        # Main model, and the fallback used when it is rate limited or down.
+        # Main model, and the backup used when it is rate limited or down. The backup is
+        # the previous Flash-Lite: same speed class, same tool calling, and it hears audio
+        # too, so the voice route can fall back to it. GEMMA_MODEL is the old name, kept so
+        # an existing .env or Render setting still works.
         self.gemini_model: str = os.getenv("GEMINI_MODEL", "").strip() or "gemini-3.5-flash-lite"
-        self.gemma_model: str = os.getenv("GEMMA_MODEL", "").strip() or "gemma-4-26b-a4b-it"
+        self.gemini_fallback_model: str = (os.getenv("GEMINI_FALLBACK_MODEL", "").strip()
+                                           or os.getenv("GEMMA_MODEL", "").strip() or "gemini-3.1-flash-lite")
 
         # SQLite file by default. Docker sets sqlite:////app/data/voxpense.db
         # (four slashes = absolute path); local dev uses backend/data/voxpense.db.
@@ -35,6 +39,15 @@ class Settings:
         # unless ALLOW_RESET is set.
         self.app_env: str = os.getenv("APP_ENV", "development").strip().lower()
         self.allow_reset: bool = _env_bool("ALLOW_RESET", self.app_env != "production")
+
+        # Answers to questions: Gemini writes the spoken sentence from the computed facts
+        # (app/ai/wording.py); off means the fixed templates speak. Needs the key either way.
+        self.ai_wording: bool = _env_bool("AI_WORDING", True)
+        # How long an answer waits for Gemini's wording before the template speaks (ms).
+        try:
+            self.ai_wording_wait_ms: int = max(500, int(os.getenv("AI_WORDING_WAIT_MS", "") or 4000))
+        except ValueError:
+            self.ai_wording_wait_ms = 4000
 
         # The words of requests that went wrong (not understood, unfinished, cancelled,
         # corrected) are kept in the usage log so they can be fixed; on by default.
