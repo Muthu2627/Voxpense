@@ -477,7 +477,9 @@ class EntryRow(BaseModel):
 
 
 class Pick(BaseModel):
-    field: Literal["account", "category"]
+    # account / category: for an entry's card. loan / to_account / from_account: for a loan
+    # payment or transfer being built by voice (`money`).
+    field: Literal["account", "category", "loan", "to_account", "from_account"]
     id: int
 
 
@@ -513,6 +515,9 @@ class AiIn(BaseModel):
     # The entry the last answer was about ("what was my last entry?"): "delete it" or
     # "change it to 300" then act on it.
     focus_id: int | None = None
+    # A loan, payment or transfer being built by voice: the draft from the last reply
+    # ({"kind": "loan_new", "args": {...}}), sent back with the answer or the correction.
+    money: dict | None = None
 
     @field_validator("text")
     @classmethod
@@ -593,7 +598,9 @@ class AiOut(BaseModel):
     engine: str  # "parser", "gemini", "gemma"
     speak_text: str  # read aloud by the phone; fixed template, never AI-written
     card: Card | None = None  # ask: card so far; confirm: the complete card
-    missing: Literal["amount", "account", "category", "account_name"] | None = None  # ask only
+    # ask only. loan_name / loan / to_account / from_account / loan_change: about `money`
+    missing: Literal["amount", "account", "category", "account_name", "loan_name", "loan", "to_account",
+                     "from_account", "loan_change"] | None = None
     options: list[Option] = Field(default_factory=list)  # ask account/category: big buttons
     unusual: bool = False  # confirm: amount > 10x the category's usual amount
     usual_amount: int | float | None = None
@@ -623,6 +630,9 @@ class AiOut(BaseModel):
     call: VoiceCall | None = None  # confirm with op "call": what "yes" does
     links: list[VoiceLink] = Field(default_factory=list)  # info: buttons to open a screen or switch book
     prefill: dict | None = None  # control open: values for the form being opened
+    # ask, or confirm with op "call": the loan, payment or transfer so far. Send it back as
+    # `money` with what the person says next (an answer, or a correction like "from bank").
+    money: dict | None = None
 
 
 # --- usage log ---------------------------------------------------------------

@@ -8,6 +8,7 @@ with exactly one tool call:
 
     create_transaction(type, amount, account_id, category_id, date, note)
     fetch_report(metric, period, account_id, category_id)
+    loan(...) / transfer(...) / account_report(...) / book(...)   -> ToolCall("money", {kind, args})
     not_understood(reason)                   -> returned as None
 
 It never calculates totals and never writes reply text: routers/ai.py checks
@@ -38,6 +39,14 @@ ACCOUNT_TYPES = ["CASH", "BANK", "DEBIT_CARD", "UPI", "CREDIT_CARD", "LOAN", "IN
 CHAT_TOPICS = ["greeting", "how_are_you", "thanks", "who_are_you", "help", "bye", "praise", "sorry", "date"]
 INTENTS = ["confirm", "cancel", "undo", "close", "list_options"]
 PAGES = ["add", "history", "home", "accounts", "settings"]
+LOAN_ACTIONS = {"new": "loan_new", "pay": "loan_pay", "close": "loan_close", "reopen": "loan_reopen",
+                "delete": "loan_delete", "edit": "loan_edit", "ask": "loan_query", "list": "loan_list", "help": "help"}
+LOAN_METRICS = ["owed", "interest", "interest_paid", "interest_got", "due_date", "overdue", "repaid", "given", "count"]
+MONEY_PERIODS = PERIODS[:-1] + ["year", "lastYear"]
+REPORTS = {"statement": "statement", "net_worth": "net_worth", "card_due": "card_due"}
+BOOK_ACTIONS = {"switch": "book_switch", "which": "book_which", "list": "book_list", "new": "book_new",
+                "rename_or_delete": "book_manage", "share": "share", "members": "members", "my_role": "my_role",
+                "roles_help": "roles_help", "leave": "leave_book", "change_member": "book_manage"}
 
 
 class AiBusy(Exception):
@@ -242,6 +251,103 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "loan",
+        "description": "Money lent to or borrowed from a person (or a loan kept in the Loans list): a new loan "
+                       "('lent 5000 to Ravi at 2% a month', 'ரவிக்கு 5000 கடன் கொடுத்தேன்', 'Kumar kitta 20000 kadan "
+                       "vaanginen'), more money on a loan, money paid back ('Ravi returned 2000', 'மீனாவுக்கு 5000 "
+                       "திருப்பி கொடுத்தேன்'), closing / writing off, reopening, deleting or changing a loan, and "
+                       "questions about loans ('how much does Ravi owe', 'how much interest did I pay on loans', "
+                       "'which loans are overdue', 'ரவி எவ்வளவு தரணும்'). Include only what the user said.",
+        "parameters_json_schema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": list(LOAN_ACTIONS),
+                           "description": "new = money lent or borrowed now (also more money on a loan in the list); "
+                                          "pay = money paid back on a loan, either way; close = close or write off; "
+                                          "reopen; delete; edit = change the loan's interest, due date or name; "
+                                          "ask = a question about one loan or all loans; list = read the open loans "
+                                          "out; help = how loans work. Leave out when the sentence only answers "
+                                          "the app's question about a draft."},
+                "loan_id": {"type": "integer", "description": "id from the Loans list, when the person or loan is in it."},
+                "name": {"type": "string",
+                         "description": "The person's (or loan's) name as said, without case endings: 'Ravi', "
+                                        "'சுரேஷ்'. Needed for a person who is not in Loans."},
+                "direction": {"type": "string", "enum": ["LENT", "BORROWED"],
+                              "description": "LENT = the user gave the money; BORROWED = the user took it "
+                                             "('Ravi lent me 500' is BORROWED). Only when the words say it."},
+                "amount": {"type": "number", "description": "Rupees. Never the interest percentage."},
+                "account_id": {"type": "integer",
+                               "description": "id from Accounts: where the money came from or went into."},
+                "date": {"type": "string", "description": "YYYY-MM-DD. Leave out for today."},
+                "rate": {"type": "number", "description": "Interest percent ('2%' = 2, 'no interest' = 0)."},
+                "rate_period": {"type": "string", "enum": ["MONTH", "YEAR"],
+                                "description": "Percent a month or a year; leave out if not said."},
+                "interest_kind": {"type": "string", "enum": ["SIMPLE", "COMPOUND"], "description": "Only when said."},
+                "due_date": {"type": "string", "description": "YYYY-MM-DD the loan must be paid back by."},
+                "new_name": {"type": "string", "description": "edit only: the loan's new name."},
+                "metric": {"type": "string", "enum": LOAN_METRICS,
+                           "description": "ask only. owed = what is still owed (default); interest_paid / "
+                                          "interest_got = interest the user paid / received; interest = both, or "
+                                          "the interest on one loan; due_date = when it is due; overdue = which "
+                                          "are late; repaid = how much came back so far; given = how much was "
+                                          "lent or borrowed in all; count = how many loans."},
+                "period": {"type": "string", "enum": MONEY_PERIODS, "description": "ask only, for interest."},
+            },
+        },
+    },
+    {
+        "name": "transfer",
+        "description": "Money moved between the user's OWN accounts, never an expense or income: 'moved 2000 from "
+                       "bank to cash', 'withdrew 5000 from ATM' (bank to cash), 'deposited 3000 in the bank' (cash to "
+                       "bank), 'paid the credit card bill 8000 from SBI' (bank to card), 'பேங்க்ல இருந்து 2000 "
+                       "எடுத்தேன்'. Also the question 'how much did I transfer this month' (action ask). 'Rent 5000 by "
+                       "bank transfer' is an expense, not this.",
+        "parameters_json_schema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["move", "ask"]},
+                "amount": {"type": "number"},
+                "from_account_id": {"type": "integer", "description": "id from Accounts the money leaves."},
+                "to_account_id": {"type": "integer", "description": "id from Accounts the money goes into."},
+                "date": {"type": "string", "description": "YYYY-MM-DD. Leave out for today."},
+                "period": {"type": "string", "enum": MONEY_PERIODS, "description": "ask only."},
+            },
+        },
+    },
+    {
+        "name": "account_report",
+        "description": "statement = the statement / passbook / history of ONE account or loan ('show the Canara "
+                       "statement', 'ரவி கடன் அறிக்கை'); net_worth = everything owned minus everything owed ('what "
+                       "is my net worth', 'நிகர மதிப்பு'); card_due = when or how much the credit card bill is due.",
+        "parameters_json_schema": {
+            "type": "object",
+            "properties": {
+                "what": {"type": "string", "enum": list(REPORTS)},
+                "account_id": {"type": "integer"},
+                "loan_id": {"type": "integer"},
+                "period": {"type": "string", "enum": MONEY_PERIODS},
+            },
+            "required": ["what"],
+        },
+    },
+    {
+        "name": "book",
+        "description": "Books (separate notebooks, e.g. home and shop) and the people who share them: switch = go "
+                       "to another book ('switch to amma's book', 'கடை புத்தகத்துக்கு மாறு'); which = which book "
+                       "is open; list = the user's books; new = make a book; rename_or_delete = rename or delete a "
+                       "book; share = invite someone ('share this with my wife'); members = who can see this book; "
+                       "my_role = what the user may do here; roles_help = what owner / member / viewer mean; "
+                       "change_member = change someone's role or remove them; leave = leave a shared book.",
+        "parameters_json_schema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": list(BOOK_ACTIONS)},
+                "book_id": {"type": "integer", "description": "switch only: id from the Books list."},
+            },
+            "required": ["action"],
+        },
+    },
+    {
         "name": "chat",
         "description": "Small talk with the assistant, not about recording money: greeting (hi, hello, vanakkam, "
                        "வணக்கம்), how_are_you (how are you, எப்படி இருக்கீங்க, சௌக்கியமா), thanks (thank you, நன்றி), "
@@ -282,9 +388,27 @@ def build_instruction(ctx: Context) -> str:
         "their words in account_said ('sbi card', 'ICICI'), never leave it out. Same for a category that is not in "
         "Categories, or one of the other kind (food as income): put their words in category_said.",
         "Never calculate totals and never write reply text.",
+        "Money lent to or borrowed from people, and what comes back on it, is the `loan` tool, never "
+        "create_transaction. A bank's EMI or instalment ('home loan EMI 18500', 'நகைக்கடன் வட்டி 3500 "
+        "கட்டினேன்') is a normal expense, unless a loan by that name is in Loans. 'Interest' with no loan or "
+        "person ('FD interest 500') is a normal entry.",
+        "Money moved between the user's own accounts is the `transfer` tool, never create_transaction.",
         "Accounts: " + json.dumps(accounts, ensure_ascii=False),
         "Categories: " + json.dumps(categories, ensure_ascii=False),
+        "Loans: " + json.dumps([{"id": l.id, "name": l.name, "direction": l.direction, "closed": l.closed}
+                                for l in ctx.loans], ensure_ascii=False),
     ]
+    if ctx.books:
+        lines.append("Books: " + json.dumps([{"id": b.id, "name": b.name, "open_now": b.id == ctx.book_id}
+                                             for b in ctx.books], ensure_ascii=False))
+    if ctx.money:
+        tool = "transfer" if ctx.money.get("kind") == "transfer" else "loan"
+        lines.append(
+            f"The user is in the middle of this ({ctx.money.get('kind')}): "
+            + json.dumps(ctx.money.get("args") or {}, ensure_ascii=False)
+            + f". The sentence answers the app's last question or corrects it ('Ravi', '5000', 'from bank', "
+              f"'no, I borrowed it', 'at 2 percent'): call `{tool}` with no action and only the fields this "
+              "sentence gives. A yes, no or close is control. Only a clearly different request is another tool.")
     if ctx.pending_items:
         drafts = [{"item": i + 1, **d} for i, d in enumerate(ctx.pending_items)]
         lines += [
@@ -322,6 +446,21 @@ def _int(value: Any) -> int | None:
         return int(value) if value is not None and value != "" else None
     except (TypeError, ValueError):
         return None
+
+
+def _money_fields(args: dict[str, Any]) -> dict[str, Any]:
+    """amount, date and period, as loan and transfer calls share them."""
+    out: dict[str, Any] = {}
+    try:
+        if args.get("amount") is not None and float(args["amount"]) > 0:
+            out["amount"] = float(args["amount"])
+    except (TypeError, ValueError):
+        pass
+    if args.get("date") and re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(args["date"])):
+        out["date"] = str(args["date"])
+    if args.get("period") in MONEY_PERIODS:
+        out["period"] = args["period"]
+    return out
 
 
 def to_tool_call(name: str, args: dict[str, Any] | None) -> ToolCall | None:
@@ -397,6 +536,63 @@ def to_tool_call(name: str, args: dict[str, Any] | None) -> ToolCall | None:
         if args.get("type") in ("EXPENSE", "INCOME"):
             out["type"] = args["type"]
         return ToolCall("find_entries", out)
+    if name == "loan":
+        out = _money_fields(args)
+        for key in ("loan_id", "account_id"):
+            if _int(args.get(key)) is not None:
+                out[key] = _int(args[key])
+        if args.get("name"):
+            out["name"] = str(args["name"]).strip()[:60]
+        if args.get("new_name"):
+            out["new_name"] = str(args["new_name"]).strip()[:60]
+        if args.get("direction") in ("LENT", "BORROWED"):
+            out["direction"] = args["direction"]
+        try:
+            if args.get("rate") is not None and 0 <= float(args["rate"]) <= 100:
+                out["rate"] = float(args["rate"])
+        except (TypeError, ValueError):
+            pass
+        if args.get("rate_period") in ("MONTH", "YEAR"):
+            out["rate_period"] = args["rate_period"]
+        if args.get("interest_kind") in ("SIMPLE", "COMPOUND"):
+            out["interest_kind"] = args["interest_kind"]
+        if args.get("due_date") and re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(args["due_date"])):
+            out["due_date"] = str(args["due_date"])
+        if args.get("metric") in LOAN_METRICS:
+            out["metric"] = args["metric"]
+        kind = LOAN_ACTIONS.get(args.get("action"), "loan")
+        if kind == "loan_query" and "loan_id" not in out and "name" not in out:
+            kind = "loans_summary"
+        return ToolCall("money", {"kind": kind, "args": out})
+    if name == "transfer":
+        out = _money_fields(args)
+        if args.get("action") == "ask":
+            return ToolCall("money", {"kind": "transfer_query", "args": {"period": out.get("period") or "month"}})
+        for key, to in (("from_account_id", "from_id"), ("to_account_id", "to_id")):
+            if _int(args.get(key)) is not None:
+                out[to] = _int(args[key])
+        out.pop("period", None)
+        return ToolCall("money", {"kind": "transfer", "args": out})
+    if name == "account_report":
+        if args.get("what") not in REPORTS:
+            return None
+        out = {}
+        if args["what"] == "statement":
+            for key in ("account_id", "loan_id"):
+                if _int(args.get(key)) is not None:
+                    out[key] = _int(args[key])
+            if args.get("period") in MONEY_PERIODS:
+                out["period"] = args["period"]
+        return ToolCall("money", {"kind": REPORTS[args["what"]], "args": out})
+    if name == "book":
+        if args.get("action") not in BOOK_ACTIONS:
+            return None
+        out = {}
+        if args["action"] == "switch":
+            out["book_id"] = _int(args.get("book_id"))
+        elif args["action"] in ("rename_or_delete", "change_member"):
+            out["screen"] = "family" if args["action"] == "change_member" else "books"
+        return ToolCall("money", {"kind": BOOK_ACTIONS[args["action"]], "args": out})
     if name == "chat":
         return ToolCall("chat", {"topic": args.get("topic") if args.get("topic") in CHAT_TOPICS else "greeting"})
     if name == "fetch_report":

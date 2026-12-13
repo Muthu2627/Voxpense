@@ -5,8 +5,13 @@ app/ai/money_talk.py decides what was said (a Plan); this module answers it:
     - something to save (a loan, a payment, a transfer, close / reopen / delete a loan):
       action "confirm", op "call": the app shows it, and on "yes" calls the API route in
       `call`; nothing is saved here
-    - something with a detail missing, or that only a screen can do (a new book, an invite):
-      action "control", intent "open": the screen opens, with what was said filled in
+    - a loan, payment or transfer with a detail missing that has no sensible default (who,
+      how much, which loan, which account): action "ask", with the draft so far in `money`;
+      the app sends it back with the answer, and it is merged here (plan_of)
+    - what was not said but has a default (the account: the default one; the date: today;
+      interest: none; lent or borrowed: lent) is filled in and said in the confirm
+    - something only a screen can do (a new book, an invite): action "control", intent
+      "open": the screen opens
 Every sentence is fixed text from W below, in English or Tamil, with amounts in words.
 """
 
@@ -20,9 +25,9 @@ from sqlalchemy.orm import Session
 from .. import loans as engine
 from ..ai import templates as tpl
 from ..ai.engine import AccountRef
-from ..ai.money_talk import BookRef, LoanRef, Plan, TalkCtx
+from ..ai.money_talk import BookRef, LoanRef, Plan, TalkCtx, match_named
 from ..deps import BookCtx
-from ..ledger import balances_paise, card_state, resolve_period
+from ..ledger import balance_problem, balances_paise, card_state, resolve_period
 from ..models import (
     Account,
     AccountType,
@@ -35,8 +40,10 @@ from ..models import (
     Transaction,
     Transfer,
 )
-from ..schemas import AiIn, AiOut, LoanIn, VoiceCall, VoiceLink, rupees
+from ..schemas import AiIn, AiOut, LoanIn, Option, VoiceCall, VoiceLink, rupees
 from .loans import loan_out, matching_loan
+
+_day = date.fromisoformat  # methods below take a `date` argument (an ISO string)
 
 W = {
     "en": {
@@ -57,9 +64,14 @@ W = {
         "done_lent": "Saved. You lent {amount} to {name}.",
         "done_borrowed": "Saved. You borrowed {amount} from {name}.",
         "done_topup": "Saved. Added {amount} to {name}.",
-        "ask_direction": "Did you lend this money or borrow it? I've opened the loan form; choose there.",
-        "ask_name": "Who is the loan with? I've opened the loan form with what you said.",
-        "ask_amount": "How much? I've opened the loan form with what you said.",
+        "no_terms": ", with no interest",
+        "assumed_lent": "I've taken this as money you lent; say 'I borrowed it' if you took it. ",
+        "ask_name": "Who is the loan with?",
+        "ask_name_lent": "Who did you lend it to?",
+        "ask_name_borrowed": "Who did you borrow it from?",
+        "ask_amount_lent": "How much did you lend {name}?",
+        "ask_amount_borrowed": "How much did you borrow from {name}?",
+        "loan_due": " To be paid back by {date}.",
         "pay_in": "{name} paid back {amount} into {account}{date}: {interest} interest and {principal} loan. Left after this: {left}.",
         "pay_out": "Pay back {amount} to {name} from {account}{date}: {interest} interest and {principal} loan. Left after this: {left}.",
         "pay_in_plain": "{name} paid back {amount} into {account}{date}. Left after this: {left}.",
@@ -67,8 +79,8 @@ W = {
         "pay_settles": " That settles the loan.",
         "done_pay": "Saved {amount} on {name}'s loan.",
         "pay_too_much": "{name}'s loan has only {owed} owed. I can't record more than that.",
-        "pay_amount": "How much was paid? I've opened {name}'s loan; enter it there.",
-        "which_loan": "Which loan is it? Tap one.",
+        "pay_amount": "How much was paid back on {name}'s loan?",
+        "which_loan": "Which loan is it? Say the name, or tap one.",
         "no_loans_lent": "You have no open loan given to anyone. Add one?",
         "no_loans_borrowed": "You have no open loan you took. Add one?",
         "no_loans": "You have no open loans yet. Say, for example, 'lent 5000 to Ravi'.",
@@ -83,9 +95,18 @@ W = {
         "not_written_off": "{name}'s loan isn't written off, so there is nothing to reopen.",
         "delete": "Delete {name}'s loan with all its payments and interest? This can't be undone.",
         "done_delete": "Deleted {name}'s loan.",
-        "edit_rate": "Change {name}'s interest to {rate}% a {period}{kind}? All its interest is worked out again.",
+        "edit": "Change {name}'s loan: {changes}?",
+        "edit_rate": "interest {rate}% a {period}{kind}",
+        "edit_kind": "{kind} interest",
+        "kind_SIMPLE": "simple",
+        "kind_COMPOUND": "compound",
+        "edit_due": "to be paid back by {date}",
+        "edit_name": "name {new}",
+        "edit_recalc": " All its interest is worked out again.",
+        "edit_what": "What should I change in {name}'s loan? Say the interest, the date it is due, or the new name.",
+        "name_taken": "There is already an account called {new}. What should the new name be?",
+        "due_too_early": "{name}'s loan started on {date}; it can't be due before that. When is it due?",
         "done_edit": "Changed {name}'s loan.",
-        "edit_open": "I've opened {name}'s loan for editing.",
         "not_yours": "Someone else added this loan, so only they or an owner can change it.",
         "owed_lent": "{name} owes you {total}: {principal} loan and {interest} interest.",
         "owed_borrowed": "You owe {name} {total}: {principal} loan and {interest} interest.",
@@ -122,7 +143,10 @@ W = {
         "loan_list": "Your open loans: {items}.",
         "transfer": "Move {amount} from {from_} to {to}{date}?",
         "done_transfer": "Moved {amount} from {from_} to {to}.",
-        "transfer_open": "I've opened the transfer form with what you said; choose the accounts there.",
+        "transfer_to": "Which account should the money go to?",
+        "transfer_from": "Which account should it come from?",
+        "transfer_amount": "How much should I move from {from_} to {to}?",
+        "transfer_no_accounts": "You need two accounts to move money between. Add another account first.",
         "transfers": "{count} transfers{period}, {amount} in all.",
         "no_transfers": "No transfers{period}.",
         "statement": "{name}: balance {balance}. {period_words}: {money_in} in, {money_out} out.",
@@ -183,9 +207,14 @@ W = {
         "done_lent": "சேமிக்கப்பட்டது. {name}க்கு {amount} கடன் கொடுத்தீர்கள்.",
         "done_borrowed": "சேமிக்கப்பட்டது. {name}இடம் {amount} கடன் வாங்கினீர்கள்.",
         "done_topup": "சேமிக்கப்பட்டது. {name} கடனில் {amount} சேர்க்கப்பட்டது.",
-        "ask_direction": "இந்தப் பணத்தைக் கடனாகக் கொடுத்தீர்களா, வாங்கினீர்களா? கடன் படிவத்தைத் திறந்துள்ளேன்; அங்கே தேர்ந்தெடுங்கள்.",
-        "ask_name": "யாருடன் இந்தக் கடன்? நீங்கள் சொன்னதுடன் கடன் படிவத்தைத் திறந்துள்ளேன்.",
-        "ask_amount": "எவ்வளவு? நீங்கள் சொன்னதுடன் கடன் படிவத்தைத் திறந்துள்ளேன்.",
+        "no_terms": ", வட்டி இல்லாமல்",
+        "assumed_lent": "இதை நீங்கள் கொடுத்த கடனாக எடுத்துக்கொண்டேன்; வாங்கியது என்றால் 'வாங்கினேன்' என்று சொல்லுங்கள். ",
+        "ask_name": "யாருடன் இந்தக் கடன்?",
+        "ask_name_lent": "யாருக்குக் கடன் கொடுத்தீர்கள்?",
+        "ask_name_borrowed": "யாரிடம் கடன் வாங்கினீர்கள்?",
+        "ask_amount_lent": "{name}க்கு எவ்வளவு கடன் கொடுத்தீர்கள்?",
+        "ask_amount_borrowed": "{name}இடம் எவ்வளவு கடன் வாங்கினீர்கள்?",
+        "loan_due": " திருப்பித் தர வேண்டிய கடைசி தேதி {date}.",
         "pay_in": "{name} {amount} திருப்பிக் கொடுத்தார், {account} கணக்கில்{date}: வட்டி {interest}, கடன் {principal}. இதற்குப் பின் மீதம் {left}.",
         "pay_out": "{name}க்கு {amount} திருப்பிக் கொடுக்கவா, {account} கணக்கிலிருந்து{date}: வட்டி {interest}, கடன் {principal}. இதற்குப் பின் மீதம் {left}.",
         "pay_in_plain": "{name} {amount} திருப்பிக் கொடுத்தார், {account} கணக்கில்{date}. இதற்குப் பின் மீதம் {left}.",
@@ -193,8 +222,8 @@ W = {
         "pay_settles": " இதோடு கடன் முடிகிறது.",
         "done_pay": "{name} கடனில் {amount} சேமிக்கப்பட்டது.",
         "pay_too_much": "{name} கடனில் நிலுவை {owed} மட்டுமே. அதற்கு மேல் பதிய முடியாது.",
-        "pay_amount": "எவ்வளவு செலுத்தப்பட்டது? {name} கடனைத் திறந்துள்ளேன்; அங்கே உள்ளிடுங்கள்.",
-        "which_loan": "எந்தக் கடன்? ஒன்றைத் தொடுங்கள்.",
+        "pay_amount": "{name} கடனில் எவ்வளவு திருப்பிச் செலுத்தப்பட்டது?",
+        "which_loan": "எந்தக் கடன்? பெயரைச் சொல்லுங்கள், அல்லது ஒன்றைத் தொடுங்கள்.",
         "no_loans_lent": "நீங்கள் யாருக்கும் கொடுத்த திறந்த கடன் இல்லை. ஒன்றைச் சேர்க்கவா?",
         "no_loans_borrowed": "நீங்கள் வாங்கிய திறந்த கடன் இல்லை. ஒன்றைச் சேர்க்கவா?",
         "no_loans": "இன்னும் திறந்த கடன்கள் இல்லை. உதாரணமாக, 'ரவிக்கு 5000 கடன் கொடுத்தேன்' என்று சொல்லுங்கள்.",
@@ -209,9 +238,18 @@ W = {
         "not_written_off": "{name} கடன் தள்ளுபடி செய்யப்படவில்லை; திறக்க எதுவும் இல்லை.",
         "delete": "{name} கடனை அதன் எல்லாக் கட்டணங்கள், வட்டியுடன் நீக்கவா? இதைத் திரும்பப் பெற முடியாது.",
         "done_delete": "{name} கடன் நீக்கப்பட்டது.",
-        "edit_rate": "{name} கடனின் வட்டியை {period} {rate}% {kind}ஆக மாற்றவா? எல்லா வட்டியும் மீண்டும் கணக்கிடப்படும்.",
+        "edit": "{name} கடனில் இதை மாற்றவா: {changes}?",
+        "edit_rate": "வட்டி {period} {rate}%{kind}",
+        "edit_kind": "{kind} வட்டி",
+        "kind_SIMPLE": "தனி",
+        "kind_COMPOUND": "கூட்டு",
+        "edit_due": "கடைசி தேதி {date}",
+        "edit_name": "பெயர் {new}",
+        "edit_recalc": " எல்லா வட்டியும் மீண்டும் கணக்கிடப்படும்.",
+        "edit_what": "{name} கடனில் எதை மாற்ற வேண்டும்? வட்டி, கடைசி தேதி அல்லது புதிய பெயரைச் சொல்லுங்கள்.",
+        "name_taken": "{new} என்ற பெயரில் ஏற்கனவே ஒரு கணக்கு உள்ளது. புதிய பெயர் என்ன?",
+        "due_too_early": "{name} கடன் {date} அன்று தொடங்கியது; கடைசி தேதி அதற்கு முன் இருக்க முடியாது. கடைசி தேதி என்ன?",
         "done_edit": "{name} கடன் மாற்றப்பட்டது.",
-        "edit_open": "{name} கடனைத் திருத்தத் திறந்துள்ளேன்.",
         "not_yours": "இந்தக் கடனை வேறொருவர் சேர்த்தார்; அவரோ உரிமையாளரோ மட்டுமே மாற்ற முடியும்.",
         "owed_lent": "{name} உங்களுக்கு {total} தர வேண்டும்: கடன் {principal}, வட்டி {interest}.",
         "owed_borrowed": "நீங்கள் {name}க்கு {total} தர வேண்டும்: கடன் {principal}, வட்டி {interest}.",
@@ -248,7 +286,10 @@ W = {
         "loan_list": "உங்கள் திறந்த கடன்கள்: {items}.",
         "transfer": "{from_} கணக்கிலிருந்து {to} கணக்குக்கு {amount} மாற்றவா{date}?",
         "done_transfer": "{from_} கணக்கிலிருந்து {to} கணக்குக்கு {amount} மாற்றப்பட்டது.",
-        "transfer_open": "நீங்கள் சொன்னதுடன் பணப் பரிமாற்றப் படிவத்தைத் திறந்துள்ளேன்; அங்கே கணக்குகளைத் தேர்ந்தெடுங்கள்.",
+        "transfer_to": "எந்தக் கணக்குக்கு மாற்ற வேண்டும்?",
+        "transfer_from": "எந்தக் கணக்கிலிருந்து மாற்ற வேண்டும்?",
+        "transfer_amount": "{from_} கணக்கிலிருந்து {to} கணக்குக்கு எவ்வளவு மாற்ற வேண்டும்?",
+        "transfer_no_accounts": "பணம் மாற்ற இரண்டு கணக்குகள் வேண்டும். முதலில் இன்னொரு கணக்கைச் சேருங்கள்.",
         "transfers": "{period} {count} பரிமாற்றங்கள், மொத்தம் {amount}.",
         "no_transfers": "{period} பரிமாற்றங்கள் இல்லை.",
         "statement": "{name}: இருப்பு {balance}. {period_words}: வரவு {money_in}, செலவு {money_out}.",
@@ -299,6 +340,86 @@ def w(key: str, lang: str, **params) -> str:
     return table.get(key, W["en"][key]).format(**params)
 
 
+# Every kind a Plan may have, with the details it takes. A draft comes back from the app and
+# Gemini writes the args, so both are filtered through this before a method is called.
+_LOAN = {"loan_id", "name"}
+KINDS: dict[str, set[str]] = {
+    "loan_new": _LOAN | {"amount", "account_id", "date", "direction", "rate", "rate_period", "interest_kind", "due_date"},
+    "loan_pay": _LOAN | {"amount", "account_id", "date", "direction"},
+    "loan_close": _LOAN, "loan_reopen": _LOAN, "loan_delete": _LOAN,
+    "loan_edit": _LOAN | {"rate", "rate_period", "interest_kind", "due_date", "new_name"},
+    "loan_query": _LOAN | {"metric", "direction", "period"},
+    "loans_summary": {"loan_id", "metric", "direction", "period"},
+    "loan_list": {"direction"}, "help": {"topic"},
+    "transfer": {"amount", "from_id", "to_id", "date"}, "transfer_query": {"period"},
+    "statement": {"account_id", "loan_id", "period"}, "net_worth": set(), "card_due": set(),
+    "book_switch": {"book_id"}, "book_which": set(), "book_list": set(), "book_new": set(), "book_manage": {"screen"},
+    "share": set(), "members": set(), "my_role": set(), "roles_help": set(), "leave_book": set(),
+    "open": {"path"}, "unsupported": set(),
+}
+# the ones built over several turns: only these are taken back from the app as a draft
+DRAFTS = {"loan_new", "loan_pay", "loan_edit", "loan_close", "loan_reopen", "loan_delete", "transfer"}
+_ENUMS = {"direction": ("LENT", "BORROWED"), "rate_period": ("MONTH", "YEAR"), "interest_kind": ("SIMPLE", "COMPOUND"),
+          "screen": ("books", "family")}
+
+
+def clean(kind: str, args: dict, today: date) -> dict:
+    """Only the details this kind takes, each of the right type; anything else is dropped."""
+    out: dict = {}
+    for key, value in (args or {}).items():
+        if key not in KINDS.get(kind, ()) or value is None or value == "":
+            continue
+        try:
+            if key == "amount":
+                value = float(value)
+                if not 0 < value <= 100_000_000:
+                    continue
+            elif key == "rate":
+                value = float(value)
+                if not 0 <= value <= 100:
+                    continue
+            elif key.endswith("_id"):
+                value = int(value)
+            elif key in ("date", "due_date"):
+                day = _day(str(value))
+                if key == "date" and day > today:
+                    continue  # money can't have moved on a day still to come
+                value = day.isoformat()
+            elif key in _ENUMS:
+                if value not in _ENUMS[key]:
+                    continue
+            else:
+                value = str(value).strip()[:60]
+                if not value:
+                    continue
+        except (TypeError, ValueError):
+            continue
+        out[key] = value
+    return out
+
+
+def plan_of(call_args: dict, draft: dict | None) -> Plan | None:
+    """The Plan for a "money" tool call. With a draft (a loan or transfer being built), what
+    was just said is laid over it: an answer ("Ravi", "5000") or a correction ("from bank")."""
+    kind = call_args.get("kind")
+    args = {k: v for k, v in (call_args.get("args") or {}).items() if v is not None}
+    if draft and draft.get("kind") in DRAFTS:
+        was = draft["kind"]
+        if kind == was or (kind in (None, "loan") and was.startswith("loan")):
+            merged = {**(draft.get("args") or {}), **args}
+            if "name" in args and "loan_id" not in args and was == "loan_new":
+                merged.pop("loan_id", None)  # another person: not the loan picked before
+            return Plan(was, merged)
+    if kind in (None, "loan"):  # only details, and nothing being built: what they amount to
+        if "metric" in args:
+            kind = "loan_query" if args.get("loan_id") or args.get("name") else "loans_summary"
+        elif any(k in args for k in ("amount", "direction", "rate")):
+            kind = "loan_new"
+        else:
+            kind = "loan_query" if args.get("loan_id") or args.get("name") else "loan_list"
+    return Plan(kind, args) if kind in KINDS else None
+
+
 def talk_context(db: Session, body: AiIn, who: BookCtx, today: date, accounts: list[AccountRef]) -> TalkCtx:
     loans = db.scalars(select(Account).where(Account.type == AccountType.LOAN).order_by(Account.id)).all()
     books = [BookRef(m.book.id, m.book.name) for m in db.scalars(select(BookMember).where(BookMember.user_id == who.user.id)).all()]
@@ -322,6 +443,7 @@ class Reply:
         self.db, self.req, self.body, self.who, self.ctx = db, req, body, who, ctx
         self.lang = body.lang
         self.engine = engine_name
+        self.draft: dict = {"kind": None, "args": {}}
 
     # --- small helpers ---------------------------------------------------------------------
 
@@ -355,8 +477,47 @@ class Reply:
         return self.out("control", text, intent="open", target=path, prefill=prefill)
 
     def confirm(self, text: str, call: VoiceCall) -> AiOut:
+        # `money` goes back too, so "make it 3000" / "from bank" after this corrects it
         self.req.action = "create"
-        return self.out("confirm", text + w("say_yes", self.lang), op="call", call=call)
+        return self.out("confirm", text + w("say_yes", self.lang), op="call", call=call, money=self.draft)
+
+    def ask(self, missing: str, text: str, options: list[Option] | None = None) -> AiOut:
+        """One short question about the loan or transfer being built; the draft goes with it."""
+        self.req.action = "create"
+        return self.out("ask", text, missing=missing, options=options or [], money=self.draft)
+
+    def money(self, account_id: int | None) -> Account | None:
+        """An open cash / bank / card account by id."""
+        account = self.db.get(Account, account_id) if account_id else None
+        return account if account is not None and not account.is_loan and not account.is_closed else None
+
+    def account_or_default(self, said: int | None) -> tuple[int | None, str]:
+        """(id, words) of the account said, or of the default one, named as the default."""
+        account = self.money(said)
+        if account is not None:
+            return account.id, tpl.name_of(account, self.lang)
+        account = self.money(self.ctx.default_account_id)
+        if account is None:
+            return None, ""
+        return account.id, tpl.t("default_account", self.lang, account=tpl.name_of(account, self.lang))
+
+    def account_options(self, but: int | None = None) -> list[Option]:
+        return [Option(id=a.id, label=a.name) for a in self.ctx.accounts if a.id != but][:8]
+
+    def too_little(self, account_id: int | None, amount: float, missing: str = "account") -> AiOut | None:
+        """Money is to leave this account: if it doesn't have that much, say so and ask for
+        another one (the save would be refused anyway). None when it is fine."""
+        problem = balance_problem(self.db, account_id, EntryKind.EXPENSE, round(amount * 100)) if account_id else None
+        if problem is None:
+            return None
+        code, balance = problem
+        why = tpl.t(code, self.lang, account=tpl.name_of(self.db.get(Account, account_id), self.lang),
+                    balance=self.say(max(balance, 0)), amount=self.say(amount, paise=False))
+        self.draft["args"].pop("from_id" if missing == "from_account" else "account_id", None)
+        options = self.account_options(but=account_id)
+        if not options:
+            return self.refused("balance", why)
+        return self.ask(missing, f"{why} {tpl.t('ask_account', self.lang)}", options)
 
     def refused(self, code: str, text: str) -> AiOut:
         self.req.action = self.req.action or "unknown"
@@ -366,12 +527,17 @@ class Reply:
         account = self.db.get(Account, account_id) if account_id else None
         return tpl.name_of(account, self.lang) if account else ""
 
-    def money_account(self, said: int | None) -> int | None:
-        return said or self.ctx.default_account_id
-
-    def loan(self, loan_id: int | None) -> Account | None:
+    def loan(self, loan_id: int | None, name: str | None = None, closed: bool = False) -> Account | None:
+        """The loan by id, or the open one whose name was said ("Ravi")."""
         account = self.db.get(Account, loan_id) if loan_id else None
-        return account if account is not None and account.is_loan else None
+        if account is not None and account.is_loan:
+            return account
+        if name:
+            ref, _score = match_named(name.lower().split(), [l for l in self.ctx.loans if closed or not l.closed])
+            if ref is not None:
+                self.draft["args"]["loan_id"] = ref.id
+                return self.db.get(Account, ref.id)
+        return None
 
     def loan_link(self, account: Account) -> VoiceLink:
         return VoiceLink(label=w("open_loan", self.lang, name=account.name), to=f"/accounts/loans/{account.id}")
@@ -379,14 +545,18 @@ class Reply:
     def loans_link(self) -> VoiceLink:
         return VoiceLink(label=w("open_loans", self.lang), to="/accounts/loans")
 
+    def open_loans(self, direction: str | None = None) -> list[Account]:
+        rows = [a for a in self.db.scalars(select(Account).where(Account.type == AccountType.LOAN).order_by(Account.id)).all()
+                if not a.is_closed]
+        return [a for a in rows if engine.direction(a).value == direction] if direction else rows
+
     def pick_loan(self, direction: str | None) -> AiOut:
-        rows = [a for a in self.db.scalars(select(Account).where(Account.type == AccountType.LOAN)).all() if not a.is_closed]
-        if direction:
-            rows = [a for a in rows if engine.direction(a).value == direction]
+        """"Which loan?", with the open loans as buttons; the answer comes back into the draft."""
+        rows = self.open_loans(direction)
         if not rows:
             key = {"LENT": "no_loans_lent", "BORROWED": "no_loans_borrowed"}.get(direction or "", "no_loans")
             return self.info(w(key, self.lang), [VoiceLink(label=w("open_new_loan", self.lang), to="/accounts/loans/new")])
-        return self.info(w("which_loan", self.lang), [self.loan_link(a) for a in rows[:8]])
+        return self.ask("loan", w("which_loan", self.lang), [Option(id=a.id, label=a.name) for a in rows[:8]])
 
     def may_change(self, account: Account) -> bool:
         return self.who.may_change(account.created_by)
@@ -396,7 +566,15 @@ class Reply:
     def answer(self, plan: Plan) -> AiOut:
         if plan.kind in self.WRITES and not self.who.can_write:
             return self.refused("read_only", tpl.t("read_only", self.lang))
-        return getattr(self, f"_{plan.kind}")(**plan.args)
+        args = clean(plan.kind, plan.args, self.ctx.today)
+        # an account or loan that isn't in this book (a wrong id from the model or the app) was not said
+        for key in ("account_id", "from_id", "to_id"):
+            if key in args and plan.kind != "statement" and self.money(args[key]) is None:
+                del args[key]
+        if "loan_id" in args and self.loan(args["loan_id"]) is None:
+            del args["loan_id"]
+        self.draft = {"kind": plan.kind, "args": dict(args)}
+        return getattr(self, f"_{plan.kind}")(**args)
 
     # loans ----------------------------------------------------------------------------------
 
@@ -407,40 +585,53 @@ class Reply:
                  kind=w("kind_compound", self.lang) if interest_kind == "COMPOUND" else "")
 
     def _loan_new(self, amount=None, account_id=None, date=None, direction=None, name=None, loan_id=None,
-                  rate=None, rate_period="MONTH", interest_kind="SIMPLE") -> AiOut:
-        prefill = {k: v for k, v in dict(direction=direction, name=name, amount=amount, rate=rate, rate_period=rate_period,
-                                         interest_kind=interest_kind, date=date, account_id=account_id,
-                                         loan_account_id=loan_id).items() if v not in (None, "")}
-        if direction is None:
-            return self.open("/accounts/loans/new", w("ask_direction", self.lang), prefill)
-        if not name and loan_id is None:
-            return self.open("/accounts/loans/new", w("ask_name", self.lang), prefill)
-        if not amount:
-            return self.open("/accounts/loans/new", w("ask_amount", self.lang), prefill)
-        money = self.money_account(account_id)
-        lent = direction == "LENT"
+                  rate=None, rate_period=None, interest_kind=None, due_date=None) -> AiOut:
         existing = self.loan(loan_id)
-        body = {"direction": direction, "name": existing.name if existing else name, "amount": amount,
-                "date": date or self.ctx.today.isoformat(), "account_id": money}
-        params = dict(amount=self.say(amount, paise=False), name=existing.name if existing else name,
-                      account=self.account_name(money), date=self.when(date))
+        if existing is not None and direction and engine.direction(existing).value != direction:
+            # "borrowed from Ravi" while Ravi's loan is money lent: a new loan the other way
+            name, existing = name or existing.name, None
+        if existing is not None:
+            direction = engine.direction(existing).value
+        # Who and how much can't be guessed: ask. The rest has a default, said in the confirm.
+        if existing is None and not name:
+            return self.ask("loan_name", w({"LENT": "ask_name_lent", "BORROWED": "ask_name_borrowed"}.get(direction, "ask_name"),
+                                           self.lang))
+        who = existing.name if existing is not None else name
+        assumed = direction is None
+        direction = direction or "LENT"
+        lent = direction == "LENT"
+        if not amount:
+            return self.ask("amount", w("ask_amount_lent" if lent else "ask_amount_borrowed", self.lang, name=who))
+        money, account_words = self.account_or_default(account_id)
+        short = self.too_little(money, amount) if lent else None
+        if short is not None:
+            return short
+        start = date or self.ctx.today.isoformat()
+        body = {"direction": direction, "name": who, "amount": amount, "date": start, "account_id": money}
+        params = dict(amount=self.say(amount, paise=False), name=who, account=account_words, date=self.when(date))
+        lead = w("assumed_lent", self.lang) if assumed else ""
         if existing is None:
-            body.update(rate=rate or 0, rate_period=rate_period, interest_kind=interest_kind)
+            body.update(rate=rate or 0, rate_period=rate_period or "MONTH", interest_kind=interest_kind or "SIMPLE")
+            due = ""
+            if due_date and due_date >= start:
+                body["due_date"] = due_date
+                due = w("loan_due", self.lang, date=self.day(_day(due_date)))
             try:
                 same = matching_loan(self.db, LoanIn(**{**body, "date": self.ctx.today}))
             except Exception:  # noqa: BLE001 - a bad value: let the save report it
                 same = None
             if same is not None:
-                existing = same
                 text = w("same_lent" if lent else "same_borrowed", self.lang, **{**params, "name": same.name},
                          owed=self.say(engine.state(self.db, same).owed))
                 body = {**body, "loan_account_id": same.id, "name": same.name}
-                return self.confirm(text, VoiceCall(method="POST", path="/loans", body=body, open="/accounts/loans/{id}",
-                                                    done_text=w("done_topup", self.lang, amount=params["amount"], name=same.name)))
+                return self.confirm(lead + text, VoiceCall(
+                    method="POST", path="/loans", body=body, open="/accounts/loans/{id}",
+                    done_text=w("done_topup", self.lang, amount=params["amount"], name=same.name)))
             text = w("lent" if lent else "borrowed", self.lang, **params,
-                     terms=self._terms(rate, rate_period, interest_kind))
-            done = w("done_lent" if lent else "done_borrowed", self.lang, amount=params["amount"], name=name)
-            return self.confirm(text, VoiceCall(method="POST", path="/loans", body=body, open="/accounts/loans/{id}", done_text=done))
+                     terms=self._terms(rate, body["rate_period"], body["interest_kind"]) or w("no_terms", self.lang))
+            done = w("done_lent" if lent else "done_borrowed", self.lang, amount=params["amount"], name=who)
+            return self.confirm(lead + text + due, VoiceCall(method="POST", path="/loans", body=body,
+                                                             open="/accounts/loans/{id}", done_text=done))
         if existing.close_kind is not None and existing.close_kind.value == "WRITTEN_OFF":
             return self.info(w("closed_loan", self.lang, name=existing.name), [self.loan_link(existing)])
         body = {**body, "loan_account_id": existing.id}
@@ -448,16 +639,19 @@ class Reply:
         return self.confirm(text, VoiceCall(method="POST", path="/loans", body=body, open="/accounts/loans/{id}",
                                             done_text=w("done_topup", self.lang, amount=params["amount"], name=existing.name)))
 
-    def _loan_pay(self, amount=None, account_id=None, date=None, loan_id=None, direction=None) -> AiOut:
-        account = self.loan(loan_id)
+    def _loan_pay(self, amount=None, account_id=None, date=None, loan_id=None, direction=None, name=None) -> AiOut:
+        account = self.loan(loan_id, name)
         if account is None:
-            return self.pick_loan(direction)
+            rows = self.open_loans(direction)
+            if len(rows) != 1:
+                return self.pick_loan(direction)
+            account = rows[0]  # the only open loan (that way): it is named in the confirm
+            self.draft["args"]["loan_id"] = account.id
         if account.close_kind is not None and account.close_kind.value == "WRITTEN_OFF":
             return self.info(w("closed_loan", self.lang, name=account.name), [self.loan_link(account)])
         if not amount:
-            return self.open(f"/accounts/loans/{account.id}", w("pay_amount", self.lang, name=account.name),
-                             {"kind": "PAYMENT", "account_id": account_id, "date": date})
-        day = __import__("datetime").date.fromisoformat(date) if date else self.ctx.today
+            return self.ask("amount", w("pay_amount", self.lang, name=account.name))
+        day = _day(date) if date else self.ctx.today
         events = [e for e in engine.events_of(self.db, account) if e.day <= day]
         try:
             before = engine.run(engine.terms_of(account), events + [engine.Event(day, 0, None, 10**9)], day)
@@ -469,9 +663,12 @@ class Reply:
         interest = min(pay, before.unpaid)
         principal = pay - interest
         left = before.owed - pay
-        money = self.money_account(account_id)
+        money, account_words = self.account_or_default(account_id)
         lent = engine.direction(account) == LoanDirection.LENT
-        params = dict(name=account.name, amount=self.say(amount, paise=False), account=self.account_name(money),
+        short = self.too_little(money, amount) if not lent else None
+        if short is not None:
+            return short
+        params = dict(name=account.name, amount=self.say(amount, paise=False), account=account_words,
                       date=self.when(date), left=self.say(left))
         if interest:
             text = w("pay_in" if lent else "pay_out", self.lang, **params, interest=self.say(interest), principal=self.say(principal))
@@ -484,8 +681,8 @@ class Reply:
                                             open=f"/accounts/loans/{account.id}",
                                             done_text=w("done_pay", self.lang, amount=params["amount"], name=account.name)))
 
-    def _loan_close(self, loan_id=None) -> AiOut:
-        account = self.loan(loan_id)
+    def _loan_close(self, loan_id=None, name=None) -> AiOut:
+        account = self.loan(loan_id, name)
         if account is None:
             return self.pick_loan(None)
         if not self.may_change(account):
@@ -498,8 +695,8 @@ class Reply:
         return self.confirm(text, VoiceCall(method="POST", path=f"/loans/{account.id}/close", body={"date": self.ctx.today.isoformat()},
                                             open=f"/accounts/loans/{account.id}", done_text=w("done_close", self.lang, name=account.name)))
 
-    def _loan_reopen(self, loan_id=None) -> AiOut:
-        account = self.loan(loan_id)
+    def _loan_reopen(self, loan_id=None, name=None) -> AiOut:
+        account = self.loan(loan_id, name, closed=True)
         if account is None:
             closed = [a for a in self.db.scalars(select(Account).where(Account.type == AccountType.LOAN)).all()
                       if a.close_kind is not None and a.close_kind.value == "WRITTEN_OFF"]
@@ -514,8 +711,8 @@ class Reply:
                             VoiceCall(method="POST", path=f"/loans/{account.id}/reopen", open=f"/accounts/loans/{account.id}",
                                       done_text=w("done_reopen", self.lang, name=account.name)))
 
-    def _loan_delete(self, loan_id=None) -> AiOut:
-        account = self.loan(loan_id)
+    def _loan_delete(self, loan_id=None, name=None) -> AiOut:
+        account = self.loan(loan_id, name, closed=True)
         if account is None:
             return self.pick_loan(None)
         if not self.may_change(account):
@@ -524,32 +721,59 @@ class Reply:
                             VoiceCall(method="DELETE", path=f"/loans/{account.id}", open="/accounts/loans",
                                       done_text=w("done_delete", self.lang, name=account.name)))
 
-    def _loan_edit(self, loan_id=None, rate=None, rate_period="MONTH", interest_kind="SIMPLE") -> AiOut:
-        account = self.loan(loan_id)
+    def _loan_edit(self, loan_id=None, name=None, rate=None, rate_period=None, interest_kind=None, due_date=None,
+                   new_name=None) -> AiOut:
+        """Change the interest, the due date or the name; what was not said stays as it is."""
+        account = self.loan(loan_id, name, closed=True)
         if account is None:
             return self.pick_loan(None)
         if not self.may_change(account):
             return self.refused("not_your_entry", w("not_yours", self.lang))
-        if rate is None:
-            return self.open(f"/accounts/loans/{account.id}/edit", w("edit_open", self.lang, name=account.name))
-        body = {"name": account.name, "rate": rate, "rate_period": rate_period, "interest_kind": interest_kind,
-                "interest_day": account.interest_day, "due_date": account.loan_due.isoformat() if account.loan_due else None,
-                "note": account.note or ""}
-        text = w("edit_rate", self.lang, name=account.name, rate=f"{rate:g}",
-                 period=w("year" if rate_period == "YEAR" else "month", self.lang),
-                 kind=w("kind_compound", self.lang) if interest_kind == "COMPOUND" else "")
+        body = {"name": account.name, "rate": (account.rate_bp or 0) / 100, "rate_period": account.rate_period.value if account.rate_period else "MONTH",
+                "interest_kind": account.interest_kind.value if account.interest_kind else "SIMPLE", "interest_day": account.interest_day,
+                "due_date": account.loan_due.isoformat() if account.loan_due else None, "note": account.note or ""}
+        parts, recalc = [], False
+        if rate is not None:
+            body.update(rate=rate, rate_period=rate_period or body["rate_period"],
+                        interest_kind=interest_kind or body["interest_kind"])
+            compound = ""
+            if rate and body["interest_kind"] == "COMPOUND":
+                compound = w("kind_compound", self.lang) if self.lang == "en" else " " + w("kind_COMPOUND", self.lang)
+            parts.append(w("edit_rate", self.lang, rate=f"{rate:g}", kind=compound,
+                           period=w("year" if body["rate_period"] == "YEAR" else "month", self.lang)))
+            recalc = True
+        elif interest_kind and interest_kind != body["interest_kind"]:
+            body["interest_kind"] = interest_kind
+            parts.append(w("edit_kind", self.lang, kind=w(f"kind_{interest_kind}", self.lang)))
+            recalc = True
+        if due_date:
+            if account.start_date and due_date < account.start_date.isoformat():
+                self.draft["args"].pop("due_date", None)
+                return self.ask("loan_change", w("due_too_early", self.lang, name=account.name, date=self.day(account.start_date)))
+            body["due_date"] = due_date
+            parts.append(w("edit_due", self.lang, date=self.day(_day(due_date))))
+        if new_name and new_name.lower() != account.name.lower():
+            taken = self.db.scalar(select(Account.id).where(func.lower(Account.name) == new_name.lower(), Account.id != account.id))
+            if taken is not None:
+                self.draft["args"].pop("new_name", None)
+                return self.ask("loan_change", w("name_taken", self.lang, new=new_name))
+            body["name"] = new_name
+            parts.append(w("edit_name", self.lang, new=new_name))
+        if not parts:
+            return self.ask("loan_change", w("edit_what", self.lang, name=account.name))
+        text = w("edit", self.lang, name=account.name, changes=", ".join(parts)) + (w("edit_recalc", self.lang) if recalc else "")
         return self.confirm(text, VoiceCall(method="PUT", path=f"/loans/{account.id}", body=body, open=f"/accounts/loans/{account.id}",
-                                            done_text=w("done_edit", self.lang, name=account.name)))
+                                            done_text=w("done_edit", self.lang, name=body["name"])))
 
-    def _loan_query(self, loan_id=None, metric="owed", direction=None, period="all") -> AiOut:
-        account = self.loan(loan_id)
+    def _loan_query(self, loan_id=None, metric="owed", direction=None, period="all", name=None) -> AiOut:
+        account = self.loan(loan_id, name, closed=True)
         if account is None:
             return self._loans_summary(metric=metric, direction=direction, period=period)
         out = loan_out(self.db, account)
         lent = out.direction == LoanDirection.LENT
         name = account.name
         links = [self.loan_link(account)]
-        if metric in ("owed", "overdue", "count", "given") and metric != "given":
+        if metric in ("owed", "overdue", "count"):
             if out.closed:
                 return self.info(w("written_off" if out.close_kind and out.close_kind.value == "WRITTEN_OFF" else "settled",
                                    self.lang, name=name), links)
@@ -582,7 +806,7 @@ class Reply:
         if metric == "given":
             return self.info(w("given_loan" if lent else "given_loan_borrowed", self.lang, name=name,
                                amount=self.say(round(out.given_total * 100))), links)
-        return self._loan_query(loan_id, "owed", direction, period)
+        return self._loan_query(account.id, "owed", direction, period)
 
     def _open_loans(self) -> list[Account]:
         return [a for a in self.db.scalars(select(Account).where(Account.type == AccountType.LOAN).order_by(Account.id)).all()
@@ -674,15 +898,33 @@ class Reply:
 
     # transfers, statements ---------------------------------------------------------------------
 
-    def _transfer(self, amount=None, from_id=None, to_id=None, date=None, complete=False) -> AiOut:
-        if not complete or not amount or not from_id or not to_id:
-            prefill = {k: v for k, v in dict(amount=amount, from_account_id=from_id, to_account_id=to_id, date=date).items() if v}
-            return self.open("/accounts/transfer", w("transfer_open", self.lang), prefill)
-        params = dict(amount=self.say(amount, paise=False), from_=self.account_name(from_id), to=self.account_name(to_id))
-        body = {"amount": amount, "from_account_id": from_id, "to_account_id": to_id,
+    def _transfer(self, amount=None, from_id=None, to_id=None, date=None) -> AiOut:
+        # Which account it goes to, and how much, can't be guessed: ask. With no "from" said
+        # it is the default account, named as that in the confirm.
+        frm, to = self.money(from_id), self.money(to_id)
+        if frm is not None and to is not None and frm.id == to.id:
+            to = None
+        if len(self.ctx.accounts) < 2:
+            return self.info(w("transfer_no_accounts", self.lang), [VoiceLink(label=w("open_accounts", self.lang), to="/accounts")])
+        if to is None:
+            return self.ask("to_account", w("transfer_to", self.lang), self.account_options(but=frm.id if frm else None))
+        from_words = tpl.name_of(frm, self.lang) if frm else ""
+        if frm is None:
+            default_id, from_words = self.account_or_default(None)
+            if default_id is None or default_id == to.id:
+                return self.ask("from_account", w("transfer_from", self.lang), self.account_options(but=to.id))
+            frm = self.money(default_id)
+        if not amount:
+            return self.ask("amount", w("transfer_amount", self.lang, from_=from_words, to=tpl.name_of(to, self.lang)))
+        short = self.too_little(frm.id, amount, "from_account")
+        if short is not None:
+            return short
+        params = dict(amount=self.say(amount, paise=False), to=tpl.name_of(to, self.lang))
+        body = {"amount": amount, "from_account_id": frm.id, "to_account_id": to.id,
                 "date": date or self.ctx.today.isoformat(), "note": ""}
-        return self.confirm(w("transfer", self.lang, **params, date=self.when(date)),
-                            VoiceCall(method="POST", path="/transfers", body=body, done_text=w("done_transfer", self.lang, **params)))
+        return self.confirm(w("transfer", self.lang, **params, from_=from_words, date=self.when(date)),
+                            VoiceCall(method="POST", path="/transfers", body=body,
+                                      done_text=w("done_transfer", self.lang, **params, from_=tpl.name_of(frm, self.lang))))
 
     def _transfer_query(self, period="month") -> AiOut:
         words, start, end = self._period_words(period)
@@ -814,4 +1056,4 @@ def reply(db: Session, req: AiRequest, plan: Plan, body: AiIn, who: BookCtx, ctx
     return Reply(db, req, body, who, ctx, engine_name).answer(plan)
 
 
-__all__ = ["reply", "talk_context", "W", "Role"]
+__all__ = ["reply", "talk_context", "plan_of", "KINDS", "DRAFTS", "W", "Role"]

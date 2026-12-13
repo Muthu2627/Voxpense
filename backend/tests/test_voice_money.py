@@ -99,12 +99,14 @@ def test_change_rate_by_voice(client):
     assert _loan_named(client, "Ravi")["rate"] == 1.5
 
 
-def test_missing_details_open_the_form_with_what_was_said(client):
+def test_missing_details_are_asked_for_by_voice(client):
+    # (the turns after the question are in test_voice_money_followups.py)
     out = _ai(client, "lent money to Ravi")
-    assert out["action"] == "control" and out["target"] == "/accounts/loans/new"
-    assert out["prefill"]["name"] == "Ravi" and out["prefill"]["direction"] == "LENT"
+    assert out["action"] == "ask" and out["missing"] == "amount"
+    assert out["money"]["kind"] == "loan_new"
+    assert out["money"]["args"]["direction"] == "LENT" and out["money"]["args"]["name"] == "Ravi"
     out = _ai(client, "new loan 5000")
-    assert out["target"] == "/accounts/loans/new" and out["prefill"]["amount"] == 5000
+    assert out["action"] == "ask" and out["missing"] == "loan_name" and out["money"]["args"]["amount"] == 5000
 
 
 def test_loan_summaries(client):

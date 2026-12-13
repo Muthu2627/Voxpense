@@ -622,11 +622,13 @@ The loop, from the frontend's point of view:
 
 Yes / no / undo / close words are recognised on the frontend (as in the prototype), not by the server.
 
-**Loans, transfers, statements, books and sharing (10 Dec).** On a fresh turn (nothing
-pending) the server first tries `app/ai/money_talk.py`, rule-based, English, Tamil and
-Tanglish ("lent 5000 to Ravi at 2% a month", "ரவி 2000 திருப்பி கொடுத்தான்", "how much
-interest did I pay this year", "switch to amma book", "how do I share my book"). Its replies
-use three more shapes:
+**Loans, transfers, statements, books and sharing (10 Dec, changed 13 Dec).** These are
+understood like everything else: Gemini first (its `loan`, `transfer`, `account_report` and
+`book` tools; it is given the book's loans and the person's books), then Gemma, then the
+rule-based parser, whose rules for them are in `app/ai/money_talk.py` (English, Tamil and
+Tanglish: "lent 5000 to Ravi at 2% a month", "ரவி 2000 திருப்பி கொடுத்தான்", "how much
+interest did I pay this year", "switch to amma book", "how do I share my book"). With no key
+the parser is the only step. The replies use these shapes:
 
 - `action: "confirm", op: "call"` with `call: {method, path, body, done_text, open}`: a loan,
   payment, top-up, transfer, rate change, close, reopen or delete. "Yes" → the app calls
@@ -635,11 +637,22 @@ use three more shapes:
 - `action: "info"` with `links: [{label, to?, book_id?}]`: an answer (what Ravi owes, loan
   interest paid / received, overdue loans, net worth, a statement's totals, the open book,
   members, my role). A link opens a screen (`to`) or switches book (`book_id`).
-- `action: "control"`, `intent: "open"`, `target` a path (`/accounts/loans/new`,
-  `/accounts/loans/7`, `/accounts/transfer`, `/settings/books`, `/settings/family`,
-  `/accounts/new`, `/accounts`) with `prefill`: something with a detail missing ("lent money to
-  Ravi" — how much?) or that only a screen can do (a new book, an invite link). The screen opens
-  with what was said filled in. `intent: "switch_book"`, `target_id`: the book to open.
+- `action: "ask"` with `money: {kind, args}` and `missing` one of `loan_name`, `amount`, `loan`,
+  `to_account`, `from_account`, `account`, `loan_change`: a loan, payment or transfer with a
+  detail that can't be guessed ("lent money to Ravi": how much?; "transfer 500": to which
+  account?). Speak the question, show `options` (loans or accounts) as buttons, and send the
+  answer to `POST /api/ai` with the same `request_id` and `money` unchanged (a tapped button:
+  also `pick: {field: <missing>, id}`). A `confirm` with `op: "call"` carries `money` too:
+  anything said that isn't yes / no ("make it 3000", "from bank", "no, I borrowed it") goes
+  back the same way and a new `confirm` comes. `money` is checked on the server (only known
+  kinds and fields, ids of this book).
+- What was not said but has a default is filled in and read out in the confirm: the account
+  ("Cash (your default account)"), the date (today), interest ("with no interest"), and lent
+  rather than borrowed when the words don't tell. An account that doesn't have the money is
+  not offered: the reply says so and asks for another.
+- `action: "control"`, `intent: "open"`, `target` a path (`/settings/books`, `/settings/family`,
+  `/accounts/new`, `/accounts`): something only a screen can do (a new book, an invite link).
+  `intent: "switch_book"`, `target_id`: the book to open.
 
 A viewer gets `action: "error"`, `error_code: "read_only"` for anything that would change the book; questions
 are answered. Normal entries ("home loan EMI 18500", "rent 15000 by bank transfer", "FD
@@ -655,6 +668,7 @@ interest 500") are not taken by these rules and go on as before.
 | `request_id` | follow-ups only | the id from the previous reply, so one spoken sentence with its follow-ups is one row in the log |
 | `pending` | follow-ups only | the `card` from the previous reply, unchanged |
 | `history` | no | earlier turns `[{"role": "user"|"assistant", "text": "..."}]`; used by Gemini, ignored by the parser |
+| `money` | loan / transfer follow-ups only | the `money` from the previous reply, unchanged |
 
 Response fields (always present: `action`, `request_id`, `engine`, `speak_text`):
 

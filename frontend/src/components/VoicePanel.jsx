@@ -115,6 +115,7 @@ const freshConversation = () => ({
   source: null, // how that entry was first added; kept when it is edited
   newAccount: null, // an account being added by voice: { name, type, opening }
   call: null, // op "call": the API call "yes" makes (a loan, payment, transfer...)
+  money: null, // a loan, payment or transfer being built by voice: sent back with each answer or correction
   fails: 0,
   history: [],
 });
@@ -500,8 +501,8 @@ export default function VoicePanel({ onClose, onDataChanged }) {
   // Leave the panel. A question or card still open is logged as cancelled, so no
   // request stays "pending" in the usage log. Used by X, Escape and the backdrop.
   function dismiss() {
-    const { requestId, awaitingConfirm, pending, items, newAccount } = conv.current;
-    if (requestId && (awaitingConfirm || pending || items || newAccount)) {
+    const { requestId, awaitingConfirm, pending, items, newAccount, money } = conv.current;
+    if (requestId && (awaitingConfirm || pending || items || newAccount || money)) {
       closeAiRequest(requestId, "CANCELLED").catch(() => {});
     }
     onClose();
@@ -580,7 +581,7 @@ export default function VoicePanel({ onClose, onDataChanged }) {
         return;
       }
       if (out.intent === "confirm" && c.awaitingConfirm) save();
-      else if (out.intent === "cancel" && (c.awaitingConfirm || c.pending || c.items || c.newAccount)) cancel();
+      else if (out.intent === "cancel" && (c.awaitingConfirm || c.pending || c.items || c.newAccount || c.money)) cancel();
       else if (out.intent === "undo") undo();
       else if (out.intent === "close") close();
       else say(t(c.awaitingConfirm ? "voice.confirmAgain" : "voice.hello"));
@@ -592,6 +593,7 @@ export default function VoicePanel({ onClose, onDataChanged }) {
       c.newAccount = out.new_account;
       c.pending = null;
       c.items = null;
+      c.money = null;
       c.awaitingConfirm = false;
       c.fails = 0;
       add({ from: "bot", kind: "ask", text: out.speak_text });
@@ -600,6 +602,8 @@ export default function VoicePanel({ onClose, onDataChanged }) {
       retireCards(c.awaitingConfirm);
       c.requestId = out.request_id;
       c.call = out.call;
+      // the loan, payment or transfer as planned: "make it 3000" / "from bank" corrects it
+      c.money = out.money ?? null;
       c.pending = null;
       c.items = null;
       c.newAccount = null;
@@ -614,16 +618,22 @@ export default function VoicePanel({ onClose, onDataChanged }) {
       c.newAccount = out.new_account;
       c.pending = null;
       c.items = null;
+      c.money = null;
       c.op = "add_account";
       c.awaitingConfirm = true;
       c.fails = 0;
       add({ from: "bot", kind: "confirm", live: true, text: out.speak_text, cards: [], account: out.new_account, op: "add_account" });
       say(out.speak_text);
     } else if (out.action === "ask") {
+      // A question about an entry's card, or (out.money) about a loan, payment or transfer
+      // being built: "Who is the loan with?", "Which account should the money go to?".
+      if (c.awaitingConfirm && out.money) retireCards(true); // the planned loan or transfer changed
       c.requestId = out.request_id;
       c.pending = many ? null : out.card;
       c.items = many ? out.cards : null;
       c.itemIndex = many ? out.item_index : null;
+      c.money = out.money ?? null;
+      if (c.money) c.op = "create";
       c.awaitingConfirm = false;
       c.fails = 0;
       add({ from: "bot", kind: "ask", text: out.speak_text, missing: out.missing, options: out.options });
@@ -634,6 +644,7 @@ export default function VoicePanel({ onClose, onDataChanged }) {
       c.pending = many ? null : out.card;
       c.items = many ? out.cards : null;
       c.itemIndex = null;
+      c.money = null;
       c.awaitingConfirm = true;
       c.op = out.op ?? "create";
       c.targetId = out.target_id ?? null;
@@ -660,7 +671,7 @@ export default function VoicePanel({ onClose, onDataChanged }) {
       c.requestId = out.request_id;
       add({ from: "bot", kind: "error", text: t("voice.confirmAgain") });
       say(t("voice.confirmAgain"));
-    } else if (out.error_code === "not_understood" && (c.fails < 1 || c.pending || c.items)) {
+    } else if (out.error_code === "not_understood" && (c.fails < 1 || c.pending || c.items || c.money)) {
       // Not understood: say it again. A card in progress is kept.
       c.fails += 1;
       c.requestId = out.request_id;
@@ -719,12 +730,14 @@ export default function VoicePanel({ onClose, onDataChanged }) {
         pending: c.pending ?? undefined,
         pending_items: c.items ?? undefined,
         item_index: c.itemIndex ?? undefined,
-        op: c.op !== "create" ? c.op : undefined,
-        target_id: c.op !== "create" ? c.targetId : undefined,
-        original: c.op !== "create" ? c.original : undefined,
+        // only a saved entry being changed; "call" / "add_account" are not ops the server takes
+        op: c.op === "edit" || c.op === "delete" ? c.op : undefined,
+        target_id: c.op === "edit" || c.op === "delete" ? c.targetId : undefined,
+        original: c.op === "edit" || c.op === "delete" ? c.original : undefined,
         history: c.history.slice(-6),
         pick,
         new_account: c.newAccount ?? undefined,
+        money: c.money ?? undefined,
         focus_id: focusRef.current ?? undefined,
       });
       c.history.push({ role: "user", text });
