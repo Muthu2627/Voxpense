@@ -13,6 +13,10 @@ The three tools match section 3 of docs/Voxpense_Planning_Notes.md:
     create_transaction(type, amount, account_id, category_id, date, note)
     fetch_report(metric, period, account_id, category_id)
     ask_followup(missing)          # only used by Gemini when it is sure something is missing
+
+Loans, transfers, statements and books go the same way (tool "money"): Gemini first,
+and the rules in money_talk.py only as part of the rule-based parser, when Gemini
+fails or there is no key.
 """
 
 from __future__ import annotations
@@ -28,8 +32,10 @@ from typing import Any, Literal, Protocol
 # create_account: a new account, args {"name", "type", "opening"} (any may be missing)
 # find_entries: read saved entries out, args {"which": "last"|"all", "period", "date", "category_id",
 #               "account_id", "type"}
+# money: a loan, payment, transfer, statement, book or sharing sentence,
+#        args {"kind": one of ai_money.KINDS (or "loan" when only fields were said), "args": {...}}
 ToolName = Literal["create_transaction", "create_many", "fetch_report", "control", "change_transaction",
-                   "ask_followup", "chat", "create_account", "find_entries"]
+                   "ask_followup", "chat", "create_account", "find_entries", "money"]
 
 
 @dataclass
@@ -71,6 +77,16 @@ class Context:
     focus: dict[str, Any] | None = None
     # An account being added by voice: {"name", "type", "opening"}.
     new_account: dict[str, Any] | None = None
+    # Loans (money_talk.LoanRef) and the person's books (money_talk.BookRef), for loan,
+    # transfer and book sentences.
+    loans: list[Any] = field(default_factory=list)
+    books: list[Any] = field(default_factory=list)
+    book_id: int | None = None
+    # A loan, payment or transfer being built by voice: {"kind": "loan_new", "args": {...}}.
+    # The new text answers its question ("Who is the loan with?") or corrects it.
+    money: dict[str, Any] | None = None
+    # Nothing is in progress (no card, draft or account being added).
+    fresh: bool = True
 
 
 @dataclass

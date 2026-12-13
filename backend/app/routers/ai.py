@@ -4,6 +4,11 @@
          -> ask (something missing) | confirm (complete card or cards) | answer (a question)
             | control (yes / no / undo / close said in words) | error
 
+Loans, payments, transfers, statements, books and sharing take the same road: the
+understander answers with the "money" tool and routers/ai_money.py builds the reply. A
+loan or transfer with something missing is asked about by voice; the draft travels as
+`money`, like `pending` does for an entry.
+
 Nothing here writes a transaction. The frontend saves a confirmed card with
 POST /api/transactions, passing request_id so the usage log closes the loop.
 
@@ -27,7 +32,6 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..ai import money_talk
 from ..ai import templates as tpl
 from ..ai.engine import AccountRef, CategoryRef, Context, ToolCall, get_understander
 from ..db import get_db
@@ -49,6 +53,8 @@ from ..schemas import AiIn, AiOut, Answer, Card, DateRange, EntryRow, NewAccount
 
 router = APIRouter(prefix="/api", tags=["ai"], dependencies=[Depends(book_ctx)])
 
+# a tapped button while a loan, payment or transfer is being built -> the detail it fills
+_MONEY_PICKS = {"loan": "loan_id", "to_account": "to_id", "from_account": "from_id", "account": "account_id"}
 UNUSUAL_FACTOR = 10  # amount > 10x the category's median -> extra "Is that right?"
 _TAMIL = re.compile(r"[஀-௿]")
 _LATIN = re.compile(r"[A-Za-z]")
@@ -96,6 +102,7 @@ def _context(db: Session, body: AiIn, today: date) -> Context:
         history=body.history,
         focus=_focus_of(db, body.focus_id),
         new_account=body.new_account.model_dump(mode="json") if body.new_account else None,
+        money=body.money if body.money and body.money.get("kind") in ai_money.DRAFTS else None,
     )
 
 
@@ -707,9 +714,22 @@ def understand(body: AiIn, db: Session = Depends(get_db), who: BookCtx = Depends
                           speak_text=tpl.t(words, body.lang)))
 
     # A Viewer has nothing to fill in or confirm: every card, pick and change is refused.
-    in_progress = body.pending is not None or bool(items) or body.new_account is not None or body.op in ("edit", "delete")
+    in_progress = body.pending is not None or bool(items) or body.new_account is not None or \
+        body.op in ("edit", "delete") or body.money is not None
     if not who.can_write and (body.pick is not None or in_progress):
         return refused("read_only", "read_only")
+
+    # Loans and books, for loan, transfer and book sentences (Gemini's lists, the parser's rules).
+    talk = ai_money.talk_context(db, body, who, today, ctx.accounts)
+    ctx.loans, ctx.books, ctx.book_id = talk.loans, talk.books, talk.book_id
+    ctx.fresh = body.pending is None and not items and body.new_account is None and \
+        body.op not in ("edit", "delete") and ctx.money is None
+
+    if body.pick is not None and ctx.money is not None and body.pick.field in _MONEY_PICKS:
+        # A tapped loan or account for the loan, payment or transfer being built.
+        req.engine = "tap"
+        plan = ai_money.plan_of({"kind": ctx.money["kind"], "args": {_MONEY_PICKS[body.pick.field]: body.pick.id}}, ctx.money)
+        return done(ai_money.reply(db, req, plan, body, who, talk, "tap"))
 
     if body.pick is not None:
         # A tapped option button: no AI call, the id is merged (and checked) like any other.
@@ -721,15 +741,6 @@ def understand(body: AiIn, db: Session = Depends(get_db), who: BookCtx = Depends
             return done(_batch(db, req, items, ctx, "tap"))
         card = _merge(body.pending or Card(), args, db, today, ctx.lang)
         return done(_confirm(db, req, card, ctx, "tap") if _is_complete(card) else _ask(db, req, card, ctx, "tap"))
-
-    # Loans, payments, transfers, statements, books and sharing: rule-based, on a fresh turn.
-    fresh = body.pending is None and not items and body.new_account is None and body.op not in ("edit", "delete")
-    if fresh and body.text.strip():
-        talk = ai_money.talk_context(db, body, who, today, ctx.accounts)
-        plan = money_talk.understand(body.text, talk)
-        if plan is not None:
-            req.engine = "parser"
-            return done(ai_money.reply(db, req, plan, body, who, talk, "parser"))
 
     try:
         call: ToolCall | None = understander.understand(body.text, ctx)
@@ -745,6 +756,21 @@ def understand(body: AiIn, db: Session = Depends(get_db), who: BookCtx = Depends
     # With a key, Gemini may have been skipped for Gemma or the parser: log the one that answered.
     engine = understander.name
     req.engine = engine
+
+    # Loans, payments, transfers, statements, books and sharing. Understood like everything
+    # else (Gemini, then the rules inside the parser); ai_money answers from the ledger.
+    if ctx.money is not None and call is not None and call.tool in ("create_transaction", "create_many"):
+        # "5000" / "from bank" answered with the entry tool while a loan or transfer is being built
+        said = call.args["items"][0] if call.tool == "create_many" else call.args
+        said = {k: said[k] for k in ("amount", "account_id", "date") if said.get(k) is not None}
+        if ctx.money["kind"] == "transfer" and "account_id" in said:
+            said["to_id" if not (ctx.money.get("args") or {}).get("to_id") else "from_id"] = said.pop("account_id")
+        call = ToolCall("money", {"kind": ctx.money["kind"], "args": said})
+    if call is not None and call.tool == "money" and (ctx.fresh or ctx.money is not None):
+        plan = ai_money.plan_of(call.args, ctx.money)
+        if plan is not None:
+            return done(ai_money.reply(db, req, plan, body, who, talk, engine))
+        call = None
 
     # Roles: a Viewer only asks questions; only an Owner adds accounts.
     tool = call.tool if call is not None else None

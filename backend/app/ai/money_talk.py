@@ -1,8 +1,11 @@
 """Voice for loans, payments, transfers, statements, books and sharing (rule-based).
 
-Runs before the general understander on a fresh turn. It returns a Plan, or None
-to let the sentence go on to the usual entry / question / chat handling. Words in
-English, Tamil and Tanglish ("Ravi-kku 5000 kadan koduthen").
+The fallback for these sentences: Gemini understands them first (the loan / transfer /
+account_report / book tools in gemini.py). The rule-based parser calls understand()
+here when Gemini failed or there is no key, and answer() while a loan or transfer is
+being built. understand() returns a Plan, or None to let the sentence go on to the
+usual entry / question / chat handling. Words in English, Tamil and Tanglish
+("Ravi-kku 5000 kadan koduthen").
 
     understand("lent 5000 to Ravi at 2% a month", ctx)
         -> Plan("loan_new", {"direction": "LENT", "name": "Ravi", "amount": 5000, "rate": 2, ...})
@@ -351,7 +354,9 @@ def find_rate(s: str) -> tuple[float | None, str, str, tuple[int, int] | None]:
     if value > 100:
         return None, "MONTH", kind, None
     period = "YEAR" if _YEARLY.search(s) or value >= 6 and not re.search(r"\b(month|monthly)\b|மாத|மாச", s) else "MONTH"
-    return value, period, kind, m.span()
+    # "3000 at 2 percent": the span takes the percent word too, so 3000 is left as the amount
+    tail = re.match(r"\s*(?:%|percent|per cent|percentage|pc|பர்சென்ட்|சதவீதம்|சதவிகிதம்|சதம்|வீதம்)", s[m.end():])
+    return value, period, kind, (m.start(), m.end() + (tail.end() if tail else 0))
 
 
 _NOT_NUMBER = ("லட்சுமி", "lakshmi", "laxmi")  # a name, not லட்சம் (lakh)
@@ -602,6 +607,14 @@ def _books(s: str, tokens: list[str], ctx: TalkCtx, question: bool) -> Plan | No
     return Plan("book_list", {})
 
 
+_BARE_TRANSFER = _rx(r"\btransfer(red)?\b", r"\bmove\b", r"\bmoved\b", r"மாற்ற", r"மாத்த", r"டிரான்ஸ்ஃபர்", r"ட்ரான்ஸ்பர்", r"டிரான்ஸ்பர்")
+_TRANSFER_FILLER = set("""
+transfer transferred move moved money some amount cash rs rupees rupee i want to need please a an the do make can you my
+பணம் பணத்தை மாற்று மாற்ற மாத்து மாத்த மாற்றணும் மாத்தணும் வேண்டும் வேணும் ரூபாய் ரூபா டிரான்ஸ்ஃபர் ட்ரான்ஸ்பர் டிரான்ஸ்பர் பண்ணு
+பண்ணணும் கொஞ்சம் panam transfer pannu pannanum
+""".split())
+
+
 def _transfer(s: str, tokens: list[str], ctx: TalkCtx, loan_words: bool, question: bool) -> Plan | None:
     if question and not re.search(r"\b(can you|please)\b", s):
         return None
@@ -637,6 +650,10 @@ def _transfer(s: str, tokens: list[str], ctx: TalkCtx, loan_words: bool, questio
         from_acc, to_acc = (b, a) if a_is_to or b_from else (a, b)
     elif loan_words:
         return None  # a loan payment, handled with the loans
+    elif not found and _BARE_TRANSFER.search(s) and all(
+            t in _TRANSFER_FILLER or re.match(r"^\d", t) or _number_word(t) for t in tokens):
+        # "transfer money", "move 500": nothing but the wish; the accounts are asked for
+        return Plan("transfer", {"amount": amount, "from_id": None, "to_id": None, "complete": False})
     elif len(found) == 1 and re.search(r"\b(transfer|move|shift)( \d+| rs| money| some)* (to|into)\b", s):
         return Plan("transfer", {"amount": amount, "from_id": None, "to_id": found[0][0].id, "complete": False})
     else:
@@ -699,9 +716,9 @@ def _loans(s: str, tokens: list[str], text: str, ctx: TalkCtx, loan: LoanRef | N
         return Plan("loan_reopen", {"loan_id": loan.id if loan else None})
     if CLOSE.search(s) and not amount_said:
         return Plan("loan_close", {"loan_id": loan.id if loan else None})
-    if EDIT.search(s) and loan is not None and not re.search(r"\b(paid|returned|repaid|gave|got)\b|கொடுத்த|தந்த", s):
-        rate, period, kind, _span = find_rate(s)
-        return Plan("loan_edit", {"loan_id": loan.id, "rate": rate, "rate_period": period, "interest_kind": kind})
+    if (EDIT.search(s) or RENAME.search(s)) and loan is not None and \
+            not re.search(r"\b(paid|returned|repaid|gave|got)\b|கொடுத்த|தந்த", s):
+        return Plan("loan_edit", {"loan_id": loan.id, **_edit_fields(text, s, ctx)})
     if DELETE.search(s) and loan is None:
         return Plan("loan_list", {"direction": direction})
 
@@ -746,6 +763,124 @@ def _loans(s: str, tokens: list[str], text: str, ctx: TalkCtx, loan: LoanRef | N
         **base, "direction": direction, "name": same.name if same else name, "loan_id": same.id if same else None,
         "rate": rate, "rate_period": period, "interest_kind": kind,
     })
+
+
+RENAME = _rx(r"\brename\b", r"\bname\b.*\bto\b", r"பெயரை", r"பேரை", r"\bper(a|ai) maathu\b")
+_DUE = _rx(r"\bdue\b", r"\bdeadline\b", r"\bby\b", r"\btill\b", r"\buntil\b", r"கடைசி தேதி", r"தவணை தேதி", r"க்குள்")
+
+
+def _coming(day: date, today: date) -> date:
+    """A due date is ahead: "the 15th" said on the 20th is next month's, "15 March" said in
+    December is next year's (the date words give the latest one that has passed)."""
+    if day >= today:
+        return day
+    try:
+        if (today - day).days > 62:
+            return day.replace(year=day.year + 1)
+        while day < today:
+            day = day.replace(year=day.year + day.month // 12, month=day.month % 12 + 1)
+    except ValueError:  # the 31st of a short month, 29 February
+        pass
+    return day
+
+
+def _edit_fields(text: str, s: str, ctx: TalkCtx) -> dict:
+    """What a "change Ravi's loan ..." sentence changes: the interest, the due date, the name."""
+    out: dict = {}
+    rate, period, kind, _span = find_rate(s)
+    if rate is not None:
+        out.update(rate=rate, rate_period=period)
+    if _COMPOUND.search(s):
+        out["interest_kind"] = "COMPOUND"
+    elif re.search(r"\bsimple\b|தனி வட்டி|சாதாரண வட்டி", s):
+        out["interest_kind"] = "SIMPLE"
+    if _DUE.search(s):
+        days = p.day_dates(s.split(), _parser_ctx(ctx))
+        if len(days) == 1:
+            day = days[0][0]
+            out["due_date"] = _coming(day, ctx.today).isoformat()
+    m = re.search(r"\b(?:rename|name)\b.*?\b(?:to|as)\s+(.+)$", text.strip(), re.I)
+    if m:
+        new = re.sub(r"[^\w\s஀-௿]", " ", m.group(1)).strip()
+        if new and not re.match(r"^\d", new):
+            out["new_name"] = new[:60]
+    return out
+
+
+def talk_ctx(ctx: Context) -> TalkCtx:
+    """The parser's Context as these rules use it."""
+    return TalkCtx(today=ctx.today, lang=ctx.lang, accounts=ctx.accounts, loans=list(ctx.loans), books=list(ctx.books),
+                   book_id=ctx.book_id, default_account_id=ctx.default_account_id)
+
+
+_SAID_LENT = _rx(r"\b(lent|lend|gave|given|i gave)\b", r"கொடுத்தேன்", r"குடுத்தேன்", r"தந்தேன்", r"\b(koduthen|kuduthen)\b")
+_SAID_BORROWED = _rx(r"\b(borrowed|borrow|took|taken|i took|got)\b", r"வாங்கினேன்", r"வாங்கிட்டேன்", r"\b(vaanginen|vanginen)\b")
+_FROM = _rx(r"\bfrom\b", r"இருந்து", r"லிருந்து", r"\bfrom (the )?\w+$")
+_ANSWER_STOP = _NAME_STOP | {"its", "it", "is", "was", "name", "called", "named", "person", "loan", "yes", "no", "ok", "okay",
+                             "sir", "madam", "பெயர்", "பேர்", "அவர்", "அவன்", "அவள்", "கூட", "உடன்"}
+
+
+def answer(text: str, ctx: Context) -> dict:
+    """While a loan, payment or transfer is being built (ctx.money): what this sentence adds
+    or corrects. "Ravi" -> {"name": "Ravi"}; "5000 from bank" -> {"amount": 5000, "account_id": 2};
+    "no, I borrowed it" -> {"direction": "BORROWED"}. An empty dict: nothing for the draft."""
+    draft = ctx.money or {}
+    kind, have = draft.get("kind") or "", draft.get("args") or {}
+    s = p.normalise(text.replace("%", " percent "))
+    if not s:
+        return {}
+    tokens = s.split()
+    talk = talk_ctx(ctx)
+    out: dict = {}
+    span = None
+    if kind in ("loan_new", "loan_edit"):
+        out.update(_edit_fields(text, s, talk) if kind == "loan_edit" else {})
+        rate, period, rate_kind, span = find_rate(s)
+        if rate is not None:
+            out.update(rate=rate, rate_period=period)
+            if kind == "loan_new":
+                out["interest_kind"] = rate_kind
+        elif kind == "loan_new" and _COMPOUND.search(s):
+            out["interest_kind"] = "COMPOUND"
+    if kind in ("loan_new", "loan_pay", "transfer"):
+        amount = find_amount(s, span)
+        if amount is not None:
+            out["amount"] = amount
+        when = p.entry_date(s, _parser_ctx(talk))
+        if when:
+            out["date"] = when.isoformat()
+    if kind == "transfer":
+        found = _accounts_in_order(tokens, talk)
+        if len(found) >= 2:
+            out.update(from_id=found[0][0].id, to_id=found[1][0].id)
+        elif found:
+            account = found[0][0]
+            said_from = _FROM.search(s) and not re.search(r"\bto\b|க்கு", s)
+            out["from_id" if said_from or (have.get("to_id") and not have.get("from_id")) else "to_id"] = account.id
+    elif kind in ("loan_new", "loan_pay"):
+        account, _span = find_account(tokens, talk)
+        if account is not None:
+            out["account_id"] = account.id
+    if kind == "loan_new":
+        direction = _direction_said(s) or ("BORROWED" if _SAID_BORROWED.search(s) and not _SAID_LENT.search(s) else
+                                           "LENT" if _SAID_LENT.search(s) and not _SAID_BORROWED.search(s) else None)
+        if direction and direction != have.get("direction"):
+            out["direction"] = direction
+    if kind.startswith("loan") and not have.get("loan_id"):
+        open_loans = [l for l in talk.loans if not l.closed or kind in ("loan_reopen", "loan_delete")]
+        loan, _score = match_named(tokens, open_loans) if open_loans else (None, 0.0)
+        if loan is not None and kind != "loan_new":
+            out["loan_id"] = loan.id
+        elif kind == "loan_new" and not have.get("name") and p.control_intent(text, tokens=tokens) is None:
+            name = guess_name(text, s, have.get("direction") or "LENT") if "account_id" not in out else None
+            if not name and not out:
+                words = [w for w in re.sub(r"[^\w\s஀-௿]", " ", text).split()
+                         if w.lower() not in _ANSWER_STOP and not re.match(r"^\d", w) and not _number_word(w.lower())]
+                name = " ".join(words[:3])
+                name = name[:1].upper() + name[1:] if name.isascii() else name
+            if name:
+                out["name"] = name[:60]
+    return out
 
 
 _OPEN_VERB = _rx(r"\b(open|go to|goto|take me to|show|show me|navigate|launch|where is|where can i|how (do|can) i|how to|i want to|"

@@ -330,7 +330,7 @@ MODULE_MORE = [
     ("remove the hdfc card account", "open"), ("edit my bank account", "open"), ("where do i add a new account", "open"),
     ("open the new account form", "open"), ("how can i add a wallet account", "open"), ("புது கணக்கு எப்படி சேர்ப்பது", "open"),
     ("கணக்கு சேர்க்கும் பக்கம் திற", "open"), ("பணம் மாற்று பக்கம் திற", "open"), ("open the transfer form", "open"),
-    ("i want to move money", "open"), ("move money from one account to another", "open"),
+    ("i want to move money", "transfer"), ("move money from one account to another", "open"),
     ("excel la export pannu", "unsupported"), ("pdf download pannu", "unsupported"), ("print my entries", "unsupported"),
     ("export entries to csv", "unsupported"), ("take a backup", "unsupported"), ("remind me tomorrow to pay the bill", "unsupported"),
     ("set a reminder for rent", "unsupported"), ("set budget 5000 for food", None), ("can i export", "unsupported"),

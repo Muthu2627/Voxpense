@@ -776,11 +776,32 @@ def period_said(s: str) -> str | None:
 class RuleBasedParser:
     name = "parser"
 
+    @staticmethod
+    def _money(text: str, tokens: list[str], ctx: Context) -> ToolCall | None:
+        from . import money_talk  # it imports this module
+
+        if ctx.money is not None:
+            # a loan or transfer is being built: this sentence answers its question or corrects it
+            fields = money_talk.answer(text, ctx)
+            if fields:
+                return ToolCall("money", {"kind": ctx.money.get("kind"), "args": fields})
+            intent = control_intent(text, tokens=tokens)
+            if intent:
+                return ToolCall("control", {"intent": intent})
+        if not ctx.fresh and ctx.money is None:
+            return None
+        plan = money_talk.understand(text, money_talk.talk_ctx(ctx))
+        return ToolCall("money", {"kind": plan.kind, "args": plan.args}) if plan is not None else None
+
     def understand(self, text: str, ctx: Context) -> ToolCall | None:
         s = normalise(text)
         tokens = s.split()
         if not tokens:
             return None
+        # Loans, payments, transfers, statements, books and sharing: the rules in money_talk.py.
+        money = self._money(text, tokens, ctx)
+        if money is not None:
+            return money
         numbers = find_numbers(tokens)
         amount_num = pick_amount(tokens, numbers)
         amount = amount_num["value"] if amount_num else None
