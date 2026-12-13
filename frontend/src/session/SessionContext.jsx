@@ -12,13 +12,13 @@ import { getAutoListen, getBookId, getReadAloud, setAutoListen, setBookId, setRe
 // Who is signed in, which book is open, and what they may do in it.
 //
 //   status     "loading" | "anon" (show the login screen) | "ready" | "error" (server unreachable)
-//   user       { id, email, name, lang }  lang: the app language, the same in every book
+//   user       { id, phone, email, name, lang }  one of phone / email is what they sign in with; lang: the app language, the same in every book
 //   books      [{ id, name, role, member_count, settings }]  the books this person is in
 //   book       the open one; its id goes to the server with every call (X-Book-Id)
 //   role       "OWNER" | "MEMBER" | "VIEWER" in the open book
 //   can        { write, manage, edit(entry) }  what the role allows
 //   settings   this person's settings in the open book: { auto_listen, read_aloud }
-//   invites    invitations addressed to this person's email
+//   invites    invitations addressed to this person's mobile number or email
 //
 // Settings belong to the person in the book and live on the server. When a book
 // opens they are applied here (the copies in utils/prefs.js that the voice code

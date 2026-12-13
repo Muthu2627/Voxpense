@@ -12,7 +12,7 @@ def _empty_book():
     engine = make_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
     with Session(engine) as plain:
-        user = User(email="a@example.com", name="A")
+        user = User(phone="+919000000009", name="A")
         plain.add(user)
         plain.flush()
         book = Book(name="Home", owner_id=user.id)
@@ -55,7 +55,7 @@ def test_signing_up_gives_a_book_with_the_baseline_only(monkeypatch):
     monkeypatch.setattr(database, "SessionLocal", sessionmaker(bind=engine, autoflush=False, expire_on_commit=False))
     with TestClient(app) as c:
         assert c.get("/api/meta").status_code == 401  # nothing is visible before signing in
-        me = sign_in(c, "new@example.com", "Selvi")
+        me = sign_in(c, "+919000000021", "Selvi")
         assert [(b["name"], b["role"]) for b in me["books"]] == [("Selvi's book", "OWNER")]
         meta = c.get("/api/meta").json()
         assert [(a["name"], a["is_default"], a["balance"]) for a in meta["accounts"]] == [("Cash", True, 0)]

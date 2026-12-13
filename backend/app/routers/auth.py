@@ -1,17 +1,19 @@
-"""Signing up and in with an email code, and "who am I".
+"""Signing up and in with a code sent to a mobile number (the default) or an email
+address, and "who am I".
 
-    POST /api/auth/request-otp   {email}                 -> a code is emailed (or shown, see below)
-    POST /api/auth/verify        {email, code, name?}    -> signs this browser in (cookie)
-    GET  /api/auth/me                                    -> the person, their books, invites for them
+    GET  /api/auth/methods                                -> which ways in this server offers
+    POST /api/auth/request-otp   {phone | email}          -> a code is texted / emailed (or shown, see below)
+    POST /api/auth/verify        {phone | email, code, name?}  -> signs this browser in (cookie)
+    GET  /api/auth/me                                     -> the person, their books, invites for them
     PATCH /api/auth/me           {name}
     POST /api/auth/logout
 
-There is no separate sign-up: the first time an email is verified, the account is
-created (the name is asked for then) together with the person's first book.
+There is no separate sign-up: the first time a number or address is verified, the
+account is created (the name is asked for then) together with the person's first book.
 
-When email is not set up on the server (no SMTP_* settings), the code cannot be
-sent, so request-otp returns it and the login screen shows it. That keeps a fresh
-copy usable with no keys; a public server must set SMTP_*, which turns this off.
+When neither SMS nor email is set up on the server (see config.py), the code cannot
+be sent, so request-otp returns it and the login screen shows it. That keeps a fresh
+copy usable with no keys; a public server sets at least one, which turns this off.
 """
 
 from __future__ import annotations
@@ -22,8 +24,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import auth, books, mailer
-from ..config import settings
+from .. import auth, books
 from ..db import get_db
 from ..deps import current_user, memberships
 from ..errors import ApiError
@@ -33,6 +34,7 @@ from ..schemas import (
     BookSettings,
     InviteOut,
     MeOut,
+    MethodsOut,
     OtpRequestIn,
     OtpRequestOut,
     OtpVerifyIn,
@@ -50,6 +52,7 @@ def invite_out(invite: Invite) -> InviteOut:
         book_id=invite.book_id,
         book_name=invite.book.name,
         role=invite.role,
+        phone=invite.phone,
         email=invite.email,
         code=invite.code,
         invited_by=invite.inviter.name,
@@ -70,7 +73,7 @@ def me_out(db: Session, user: User) -> MeOut:
     in_books = {m.book_id for m in mine}
     invites = db.scalars(
         select(Invite)
-        .where(Invite.email == user.email, Invite.closed_at.is_(None), Invite.expires_at > auth.now())
+        .where(auth.login_of(user).where(Invite), Invite.closed_at.is_(None), Invite.expires_at > auth.now())
         .order_by(Invite.id.desc())
     ).all()
     return MeOut(
@@ -90,31 +93,41 @@ def me_out(db: Session, user: User) -> MeOut:
     )
 
 
+@router.get("/methods", response_model=MethodsOut)
+def login_methods() -> MethodsOut:
+    """Public: which ways in this server offers, so the login screen shows the right ones."""
+    return MethodsOut(**auth.methods())
+
+
 @router.post("/request-otp", response_model=OtpRequestOut)
 def request_otp(body: OtpRequestIn, db: Session = Depends(get_db)) -> OtpRequestOut:
-    email = auth.clean_email(body.email)
-    is_new = db.scalar(select(User.id).where(User.email == email)) is None
-    code = auth.new_code(db, email)
-    if mailer.send_login_code(email, code):
-        return OtpRequestOut(delivery="email", is_new=is_new)
-    if not settings.otp_on_screen:
-        raise ApiError(503, "The code could not be emailed. Please try again in a minute.", "email_failed")
-    log.warning("Email is not set up: the login code for %s is shown on screen.", email)
-    return OtpRequestOut(delivery="screen", is_new=is_new, code=code)
+    login = body.login  # phone already "+91...", email already lower case (schemas.LoginIn)
+    is_new = db.scalar(select(User.id).where(login.where(User))) is None
+    way = auth.delivery_for(login)  # 503 when this way in is not set up
+    try:
+        code = auth.new_code(db, login)
+    except auth.SendError as exc:
+        log.warning("Code to %s failed: %s", login.value, exc)
+        if login.phone:
+            raise ApiError(503, "The code could not be sent by SMS. Please try again in a minute.", "sms_failed") from exc
+        raise ApiError(503, "The code could not be emailed. Please try again in a minute.", "email_failed") from exc
+    if way == "screen":
+        log.warning("Nothing is set up to send codes: the login code for %s is shown on screen.", login.value)
+    return OtpRequestOut(delivery=way, is_new=is_new, code=code, resend_in=auth.resend_seconds(login))
 
 
 @router.post("/verify", response_model=MeOut)
 def verify(body: OtpVerifyIn, response: Response, db: Session = Depends(get_db)) -> MeOut:
-    email = auth.clean_email(body.email)
-    user = db.scalar(select(User).where(User.email == email))
+    login = body.login
+    user = db.scalar(select(User).where(login.where(User)))
     name = (body.name or "").strip()
     if user is None and not name:
         # Asked before the code is used up, so the person can add their name and send again.
         raise ApiError(422, "Tell us your name to finish signing up.", "name_required", field="name")
-    auth.check_code(db, email, body.code)
+    auth.check_code(db, login, body.code)
     if user is None:
         # a new person starts in the language the sign-in screen was in
-        user = User(email=email, name=name, lang=(body.settings.lang if body.settings and body.settings.lang else "en"))
+        user = User(**login.fields(), name=name, lang=(body.settings.lang if body.settings and body.settings.lang else "en"))
         db.add(user)
         db.commit()
         device = body.settings.model_dump(exclude_none=True) if body.settings else None

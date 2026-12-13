@@ -81,14 +81,22 @@ export function voiceCall(method, path, body) {
 
 // ---------- signing in ----------
 
-/** POST /api/auth/request-otp — { delivery: "email"|"screen", is_new, code? }. `code` only when email is not set up. */
-export function requestOtp(email) {
-  return request("POST", "/auth/request-otp", { body: { email } });
+/** GET /api/auth/methods — { phone: "sms"|"screen"|"off", email: "email"|"screen"|"off", default: "phone"|"email" }: which ways in this server offers. */
+export function getAuthMethods() {
+  return request("GET", "/auth/methods");
 }
 
-/** POST /api/auth/verify — signs this browser in; returns the same as getMe(). `name` is needed the first time. */
-export function verifyOtp({ email, code, name, settings }) {
-  return request("POST", "/auth/verify", { body: { email, code, name: name || undefined, settings } });
+/**
+ * POST /api/auth/request-otp — `who` is { phone } ("+91...") or { email }.
+ * Returns { delivery: "sms"|"email"|"screen", is_new, code?, resend_in }. `code` only when nothing is set up to send it.
+ */
+export function requestOtp(who) {
+  return request("POST", "/auth/request-otp", { body: who });
+}
+
+/** POST /api/auth/verify — signs this browser in; returns the same as getMe(). `who` as above; `name` is needed the first time. */
+export function verifyOtp({ who, code, name, settings }) {
+  return request("POST", "/auth/verify", { body: { ...who, code, name: name || undefined, settings } });
 }
 
 /** GET /api/auth/me — { user, books: [{ id, name, role, member_count, settings }], invites, max_books }. 401 when signed out. */
@@ -122,7 +130,7 @@ export function deleteBook(id) {
   return request("DELETE", `/books/${id}`);
 }
 
-/** GET /api/books/{id}/members — [{ user_id, name, email, role, is_you }] */
+/** GET /api/books/{id}/members — [{ user_id, name, phone, email, role, is_you }] (one of phone / email is set) */
 export function getMembers(bookId) {
   return request("GET", `/books/${bookId}/members`);
 }
@@ -142,9 +150,9 @@ export function getInvites(bookId) {
   return request("GET", `/books/${bookId}/invites`);
 }
 
-/** POST — invite by email, or with no email a family code several people can use. Returns the invite. */
-export function createInvite(bookId, role, email) {
-  return request("POST", `/books/${bookId}/invites`, { body: { role, email: email || undefined } });
+/** POST — invite one person: `who` is { phone } ("+91...") or { email }; null makes a family code several people can use. Returns the invite. */
+export function createInvite(bookId, role, who) {
+  return request("POST", `/books/${bookId}/invites`, { body: { role, ...(who || {}) } });
 }
 
 export function cancelInvite(bookId, inviteId) {
@@ -161,7 +169,7 @@ export function acceptCode(code, settings) {
   return request("POST", "/invites/accept", { body: { code, settings } });
 }
 
-/** An invitation addressed to my email: accept or decline it. */
+/** An invitation addressed to my mobile number: accept or decline it. */
 export function answerInvite(inviteId, accept, settings) {
   return request("POST", `/invites/${inviteId}/${accept ? "accept" : "decline"}`, { body: accept ? { settings } : undefined });
 }

@@ -12,7 +12,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .models import AccountType, EntryKind
 
@@ -661,25 +661,70 @@ class AiRequestPatch(BaseModel):
 
 from .models import Role  # noqa: E402
 
-_EMAIL = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+from .auth import Login, clean_email, clean_phone  # noqa: E402
 
 
-class OtpRequestIn(BaseModel):
-    email: str = Field(max_length=254, pattern=_EMAIL)
+def _phone(v):
+    """Any way of writing an Indian mobile -> "+919876543210"; a bad one is a 422 on `phone`."""
+    if isinstance(v, str):
+        return clean_phone(v)  # raises ValueError with the message to show
+    return v
+
+
+def _email(v):
+    """Trimmed, lower case; a bad one is a 422 on `email`."""
+    if isinstance(v, str):
+        return clean_email(v)
+    return v
+
+
+class LoginIn(BaseModel):
+    """Who: exactly one of `phone` (an Indian mobile, any usual spelling) or `email`."""
+
+    phone: str | None = Field(default=None, max_length=20)
+    email: str | None = Field(default=None, max_length=254)
+
+    @field_validator("phone", mode="before")
+    @classmethod
+    def _clean_phone(cls, v):
+        return _phone(v) if isinstance(v, str) and v.strip() else None
 
     @field_validator("email", mode="before")
     @classmethod
-    def _trim(cls, v):
-        return v.strip() if isinstance(v, str) else v
+    def _clean_email(cls, v):
+        return _email(v) if isinstance(v, str) and v.strip() else None
+
+    @model_validator(mode="after")
+    def _one_of_them(self):
+        if bool(self.phone) == bool(self.email):
+            raise ValueError("Give a mobile number or an email address, not both.")
+        return self
+
+    @property
+    def login(self) -> Login:
+        return Login(phone=self.phone) if self.phone else Login(email=self.email)
+
+
+class OtpRequestIn(LoginIn):
+    pass
 
 
 class OtpRequestOut(BaseModel):
-    """`delivery` says where the code went. "screen": email is not set up on this
-    server, so the code is in `code` and the login screen shows it."""
+    """`delivery` says where the code went. "screen": nothing is set up on this
+    server to send it, so the code is in `code` and the login screen shows it."""
 
-    delivery: Literal["email", "screen"]
-    is_new: bool  # no account with this email yet: the next step also asks for a name
+    delivery: Literal["sms", "email", "screen"]
+    is_new: bool  # no account with this login yet: the next step also asks for a name
     code: str | None = None
+    resend_in: int = 30  # seconds before another code can be asked for this login
+
+
+class MethodsOut(BaseModel):
+    """GET /api/auth/methods: which ways of signing in this server offers (auth.methods())."""
+
+    phone: Literal["sms", "screen", "off"]
+    email: Literal["email", "screen", "off"]
+    default: Literal["phone", "email"]
 
 
 class BookSettings(BaseModel):
@@ -705,7 +750,8 @@ class OtpVerifyIn(OtpRequestIn):
 
 class UserOut(ApiModel):
     id: int
-    email: str
+    phone: str | None  # "+919876543210", or None for someone who signs in by email
+    email: str | None
     name: str
     lang: Literal["en", "ta"] = "en"  # the app language, the same in every book
 
@@ -723,7 +769,8 @@ class InviteOut(BaseModel):
     book_id: int
     book_name: str
     role: Role
-    email: str | None  # None: a family code anyone with it can use
+    phone: str | None  # for one person, by number...
+    email: str | None  # ...or by email; neither: a family code anyone with it can use
     code: str
     invited_by: str
     expires_at: datetime
@@ -733,7 +780,7 @@ class InviteOut(BaseModel):
 class MeOut(BaseModel):
     user: UserOut
     books: list[BookOut]
-    invites: list[InviteOut]  # invitations addressed to this person's email
+    invites: list[InviteOut]  # invitations addressed to this person's number or email
     max_books: int
 
 
@@ -756,7 +803,8 @@ class BookIn(ProfileIn):
 class MemberOut(BaseModel):
     user_id: int
     name: str
-    email: str
+    phone: str | None
+    email: str | None
     role: Role
     is_you: bool = False
 
@@ -766,13 +814,33 @@ class MemberPatch(BaseModel):
 
 
 class InviteIn(BaseModel):
+    """For one person: `phone` or `email` (not both). Neither: a family code."""
+
     role: Role
-    email: str | None = Field(default=None, max_length=254, pattern=_EMAIL)
+    phone: str | None = Field(default=None, max_length=20)
+    email: str | None = Field(default=None, max_length=254)
+
+    @field_validator("phone", mode="before")
+    @classmethod
+    def _clean_phone(cls, v):
+        return _phone(v) if isinstance(v, str) and v.strip() else None
 
     @field_validator("email", mode="before")
     @classmethod
-    def _trim(cls, v):
-        return (v.strip() or None) if isinstance(v, str) else v
+    def _clean_email(cls, v):
+        return _email(v) if isinstance(v, str) and v.strip() else None
+
+    @model_validator(mode="after")
+    def _not_both(self):
+        if self.phone and self.email:
+            raise ValueError("Give a mobile number or an email address, not both.")
+        return self
+
+    @property
+    def login(self) -> Login | None:
+        if self.phone:
+            return Login(phone=self.phone)
+        return Login(email=self.email) if self.email else None
 
 
 class InviteAcceptIn(BaseModel):
