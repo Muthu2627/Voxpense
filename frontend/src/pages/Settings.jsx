@@ -10,6 +10,7 @@ import { LANGUAGES } from "../i18n/index.js";
 import useAutoClear from "../hooks/useAutoClear.js";
 import { useSession } from "../session/SessionContext.jsx";
 import { errorMessage } from "../utils/errors.js";
+import { formatPhone } from "../utils/phone.js";
 import {
   needsRecording,
   setServerStt,
@@ -127,7 +128,7 @@ export default function Settings() {
           <input id="p-name" ref={nameRef} className={nameError ? "text-in invalid" : "text-in"} type="text" maxLength={60}
             autoComplete="name" value={name} aria-required="true" aria-invalid={Boolean(nameError)} aria-describedby="p-name-hint"
             onChange={(e) => { setName(e.target.value); setNameError(""); }} />
-          <small id="p-name-hint">{t("profile.signedInAs", { email: user.email })}</small>
+          <small id="p-name-hint">{t("profile.signedInAs", { to: user.phone ? formatPhone(user.phone) : user.email })}</small>
         </div>
         {/* the app language is the person's own: the same in every book, on every device */}
         <div className="field">

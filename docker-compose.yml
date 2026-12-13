@@ -13,7 +13,12 @@ services:
       GEMMA_MODEL: ${GEMMA_MODEL:-}
       APP_ENV: ${APP_ENV:-development}
       LOG_AI_TEXT: ${LOG_AI_TEXT:-false}
-      # Login codes by email. Empty: the code is shown on the login screen (see .env.example).
+      # Login codes by SMS (Message Central) and/or email (SMTP). Both empty: the code is
+      # shown on the login screen (see .env.example).
+      MC_CUSTOMER_ID: ${MC_CUSTOMER_ID:-}
+      MC_PASSWORD: ${MC_PASSWORD:-}
+      MC_COUNTRY: ${MC_COUNTRY:-}
+      MC_EMAIL: ${MC_EMAIL:-}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-}
       SMTP_USER: ${SMTP_USER:-}

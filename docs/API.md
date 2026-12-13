@@ -21,20 +21,21 @@ Every endpoint except `GET /api/health` and `/api/auth/request-otp|verify` needs
 
 | Endpoint | What it does |
 |---|---|
-| `POST /api/auth/request-otp {email}` | Makes a 6-digit code (10 minutes, 5 tries). `{delivery: "email" \| "screen", is_new, code?}`. `code` is only returned when the server has no email set up. `429 otp_wait` (30 s between codes for one email), `429 otp_limit` (ten codes an hour for one email; `minutes` says when to try again). |
-| `POST /api/auth/verify {email, code, name?, settings?}` | Signs in. The first time, `name` is required (`422 name_required`) and the person's first book is created. `400 otp_invalid` (with `tries_left`), `400 otp_expired`. Returns the `me` body. |
-| `GET /api/auth/me` | `{user: {id, email, name}, books: [{id, name, role, member_count, settings}], invites: [...], max_books: 3}` |
+| `GET /api/auth/methods` | Public. Which ways in this server offers: `{phone: "sms" \| "screen" \| "off", email: "email" \| "screen" \| "off", default: "phone" \| "email"}`. `"screen"`: nothing is set up to send codes, so they are shown on the login screen; `"off"`: that way's keys are missing while the other's are set. |
+| `POST /api/auth/request-otp {phone \| email}` | Exactly one of `phone` (an Indian mobile in any usual form: "98765 43210", "+91 98765 43210") or `email`; anything else is `422` on that field. Texts a 6-digit code through Message Central, emails one through SMTP, or makes one (10 minutes, 5 tries) to show on screen. `{delivery: "sms" \| "email" \| "screen", is_new, code?, resend_in}`. `code` only with `"screen"`. `429 otp_wait` (`resend_in` seconds between codes for one login: 60 by SMS, 30 otherwise), `429 otp_limit` (ten codes an hour; `minutes` says when to try again), `503 sms_failed` / `email_failed` (could not send), `503 method_unavailable` (that way in is not set up). |
+| `POST /api/auth/verify {phone \| email, code, name?, settings?}` | Signs in. The first time, `name` is required (`422 name_required`) and the person's first book is created. `400 otp_invalid` (with `tries_left`), `400 otp_expired`, `429 otp_too_many`. Returns the `me` body. |
+| `GET /api/auth/me` | `{user: {id, phone, email, name}, books: [{id, name, role, member_count, settings}], invites: [...], max_books: 3}`. One of `phone` (`+91` and ten digits) / `email` is set: what the person signs in with. |
 | `PATCH /api/auth/me {name?, lang?}` · `POST /api/auth/logout` | Change your name or app language (`en` / `ta`, the same in every book) · sign out (204). |
 | `POST /api/books {name, settings?}` | New book with Cash + the categories. `409 book_limit` when already in 3 books (created or joined). Returns `me`. |
 | `PATCH /api/books/{id} {name}` · `DELETE /api/books/{id}` | Owner only. Deleting removes its data for everyone; `409 last_book` for your only book. Returns `me`. |
-| `GET /api/books/{id}/members` | `[{user_id, name, email, role, is_you}]` |
+| `GET /api/books/{id}/members` | `[{user_id, name, phone, email, role, is_you}]` |
 | `PATCH /api/books/{id}/members/{user_id} {role}` | Owner only. `409 last_owner` if it would leave no owner. |
 | `DELETE /api/books/{id}/members/{user_id}` | An owner removes someone; your own id leaves the book. Returns `me`. |
-| `GET` / `POST /api/books/{id}/invites {role, email?}` | Owner only. With `email`: for that person, who accepts it in the app (and is emailed when email is set up). Without: a **family code** (8 letters, 7 days) several people can use. |
+| `GET` / `POST /api/books/{id}/invites {role, phone? \| email?}` | Owner only. With `phone` or `email`: for that person, who signs in with it and accepts in the app (an email invitation is emailed when SMTP is set up; nothing is texted for a number, the owner tells them). With neither: a **family code** (8 letters, 7 days) several people can use. |
 | `DELETE /api/books/{id}/invites/{invite_id}` | Cancel an invitation (204). |
 | `GET /api/invites/{code}` | `{book_name, role, invited_by, already_member}` |
 | `POST /api/invites/accept {code, settings?}` | Join with a code. `404 invite_invalid`, `410 invite_expired`, `409 book_limit`, `409 already_member`. |
-| `POST /api/invites/{id}/accept` · `/decline` | Answer an invitation addressed to your email. |
+| `POST /api/invites/{id}/accept` · `/decline` | Answer an invitation addressed to your mobile number or email. |
 | `GET` / `PATCH /api/settings {auto_listen?, read_aloud?}` | Your own settings in the current book (any role). |
 
 Changes to existing shapes: `GET /api/meta` adds `book {id, name, role, member_count}`, `user {id, name}` and `settings`; a transaction adds `created_by: {id, name} | null`; `POST /api/admin/reset` now empties and fills **only the current book** and is owner only; `/api/ai` can answer `error_code` `read_only`, `owner_only` or `not_your_entry`.

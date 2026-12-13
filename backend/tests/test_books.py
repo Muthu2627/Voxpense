@@ -48,7 +48,7 @@ def test_joined_books_count_towards_the_limit(client, other):
     assert other.post("/api/books", json={"name": "Too many"}).json()["code"] == "book_limit"
     # and a person already in three books cannot join a fourth
     with TestClient(app) as third:
-        sign_in(third, "third@example.com", "Third")
+        sign_in(third, "+919000000005", "Third")
         third.post("/api/books", json={"name": "b"})
         third.post("/api/books", json={"name": "c"})
         res = third.post("/api/invites/accept", json={"code": code})

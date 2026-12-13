@@ -77,9 +77,9 @@ class Book:
         with database.SessionLocal() as plain:
             user = None if book_id is None else plain.get(User, user_id)
             if user is None:
-                user = plain.scalar(select(User).where(User.email == "corpus@example.com"))
+                user = plain.scalar(select(User).where(User.phone == "+919000000099"))
             if user is None:
-                user = User(email="corpus@example.com", name="Corpus")
+                user = User(phone="+919000000099", name="Corpus")
                 plain.add(user)
                 plain.commit()
                 book_service.create_book(plain, user, "Corpus")

@@ -163,14 +163,68 @@ def create_tables() -> None:
     """Create every table declared in models.py that does not exist yet."""
     from . import models  # noqa: F401  (import registers the models on Base)
 
+    _drop_tables_from_before_phones()
     _drop_tables_from_before_books()
     _add_missing_columns()
+    _relax_phone_columns()
     Base.metadata.create_all(bind=engine)
     _add_missing_indexes()
     _convert_old_loans()
     _add_new_categories()
     _refile_loan_rows()
     _clear_autopay()
+
+
+def _relax_phone_columns(eng=None) -> None:
+    """For two days (11-13 Dec 2026) the mobile number was the only way in, so `phone`
+    was NOT NULL on users, otp_codes and invites. Now a row may have an email instead.
+    SQLite cannot drop NOT NULL in place, so each such table is rebuilt the way SQLite's
+    manual says: make the new table, copy the rows, drop the old one, rename. Rows and
+    ids are kept; indexes come back from _add_missing_indexes()."""
+    from sqlalchemy import MetaData, inspect, text
+
+    eng = eng or engine
+    inspector = inspect(eng)
+    present = set(inspector.get_table_names())
+    for name in ("users", "otp_codes", "invites"):
+        if name not in present:
+            continue
+        columns = {c["name"]: c for c in inspector.get_columns(name)}
+        if "phone" not in columns or columns["phone"]["nullable"]:
+            continue
+        table = Base.metadata.tables[name]
+        fresh = table.to_metadata(MetaData(), name=f"{name}__new")
+        fresh.indexes.clear()  # the old table's indexes still hold these names
+        shared = ", ".join(c for c in table.columns.keys() if c in columns)
+        with eng.begin() as conn:
+            if eng.url.get_backend_name() == "sqlite":
+                conn.execute(text("PRAGMA foreign_keys=OFF"))
+            fresh.create(conn)
+            conn.execute(text(f"INSERT INTO {fresh.name} ({shared}) SELECT {shared} FROM {name}"))
+            conn.execute(text(f"DROP TABLE {name}"))
+            conn.execute(text(f"ALTER TABLE {fresh.name} RENAME TO {name}"))
+
+
+def _drop_tables_from_before_phones() -> None:
+    """Sign-in moved from an email address to a mobile number (11 Dec 2026). A database
+    whose `users` table still has `email` and no `phone` cannot be signed in to any
+    more, and everything hangs off users, so its tables are removed and made again,
+    empty. Only databases from the few days of email sign-in are affected."""
+    import logging
+
+    from sqlalchemy import inspect, text
+
+    inspector = inspect(engine)
+    if "users" not in inspector.get_table_names():
+        return
+    if "phone" in {c["name"] for c in inspector.get_columns("users")}:
+        return
+    logging.getLogger("voxpense").warning("Database from before mobile-number sign-in: starting again, empty.")
+    with engine.begin() as conn:
+        if engine.url.get_backend_name() == "sqlite":
+            conn.execute(text("PRAGMA foreign_keys=OFF"))
+        for table in reversed(Base.metadata.sorted_tables):
+            table.drop(bind=conn, checkfirst=True)
 
 
 def _drop_tables_from_before_books() -> None:
@@ -212,6 +266,12 @@ _LATER_COLUMNS = [
     # credit card interest and late fees (December 2026), see app/cards.py
     ("accounts", "late_fee_paise", "INTEGER NOT NULL DEFAULT 0"),
     ("accounts", "charges_from", "DATE"),
+    # Email sign-in came back next to the mobile number (13 Dec 2026): a database made
+    # with numbers only gets the email columns (users.email's unique index comes from
+    # _add_missing_indexes()). Rows from before keep phone set and email empty.
+    ("users", "email", "VARCHAR(254)"),
+    ("otp_codes", "email", "VARCHAR(254)"),
+    ("invites", "email", "VARCHAR(254)"),
 ]
 
 
@@ -370,12 +430,13 @@ def _add_missing_indexes() -> None:
                 index.create(bind=conn, checkfirst=True)
 
 
-def _add_missing_columns() -> None:
+def _add_missing_columns(eng=None) -> None:
     from sqlalchemy import inspect, text
 
-    inspector = inspect(engine)
+    eng = eng or engine
+    inspector = inspect(eng)
     tables = set(inspector.get_table_names())
-    with engine.begin() as conn:
+    with eng.begin() as conn:
         for table, column, sql_type in _LATER_COLUMNS:
             if table in tables and column not in {c["name"] for c in inspector.get_columns(table)}:
                 conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}"))

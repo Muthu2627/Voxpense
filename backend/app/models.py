@@ -125,22 +125,33 @@ class User(Base):
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    email: Mapped[str] = mapped_column(String(254), nullable=False, unique=True)  # always lower case
+    # A person signs in with a mobile number or an email address: one of the two is set,
+    # and it is how they are found again (and invited). Nobody has both, for now.
+    phone: Mapped[str | None] = mapped_column(String(20), unique=True)  # "+919876543210"
+    email: Mapped[str | None] = mapped_column(String(254), index=True)  # always lower case; unique by ux_users_email
     name: Mapped[str] = mapped_column(String(60), nullable=False)
     # The app language this person reads: "en" or "ta". Theirs in every book, on every device.
     lang: Mapped[str] = mapped_column(String(8), nullable=False, default="en", server_default="en")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
+    # Declared as an index (not `unique=True` on the column) so a database made before
+    # emails came back gets it from db._add_missing_indexes().
+    __table_args__ = (Index("ux_users_email", "email", unique=True),)
+
 
 class OtpCode(Base):
-    """A login code sent to an email address. Only its hash is stored."""
+    """A login code for a mobile number or an email address. Texted by Message Central:
+    `verification_id` is its reference and the code itself never reaches this app.
+    Emailed, or shown on screen (nothing set up): only the code's hash is stored."""
 
     __tablename__ = "otp_codes"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    email: Mapped[str] = mapped_column(String(254), nullable=False, index=True)
-    code_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    phone: Mapped[str | None] = mapped_column(String(20), index=True)
+    email: Mapped[str | None] = mapped_column(String(254), index=True)
+    code_hash: Mapped[str | None] = mapped_column(String(64))
+    verification_id: Mapped[str | None] = mapped_column(String(40))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)  # wrong tries so far
@@ -195,21 +206,22 @@ class BookMember(Base):
 
 
 class Invite(Base):
-    """An invitation to a book. With `email` it is for that person, who accepts it in
-    the app. Without, `code` is a family code several people can use until it expires
-    or is cancelled."""
+    """An invitation to a book. With `phone` or `email` it is for that person, who signs
+    in with that number or address and accepts it in the app. With neither, `code` is a
+    family code several people can use until it expires or is cancelled."""
 
     __tablename__ = "invites"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     book_id: Mapped[int] = mapped_column(ForeignKey("books.id", ondelete="CASCADE"), nullable=False, index=True)
     role: Mapped[Role] = mapped_column(_enum(Role), nullable=False)
+    phone: Mapped[str | None] = mapped_column(String(20), index=True)
     email: Mapped[str | None] = mapped_column(String(254), index=True)
     code: Mapped[str] = mapped_column(String(16), nullable=False, unique=True)
     invited_by: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    # An email invite ends when it is accepted or declined; a family code only when cancelled.
+    # A personal invite ends when it is accepted or declined; a family code only when cancelled.
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     uses: Mapped[int] = mapped_column(Integer, nullable=False, default=0)  # people who joined with it
 

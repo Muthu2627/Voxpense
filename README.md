@@ -16,15 +16,15 @@ docker compose up --build
 
 Open http://localhost:3000. The API reference with a "Try it out" button is at http://localhost:3000/api/docs.
 
-The app starts **without any keys or a `.env` file**. It opens on a sign-in screen: type any email address, and because no email is set up yet the 6-digit code is shown right there; type it in (and your name the first time) and you are in. You get your own **book** with a default **Cash** account and 30 categories, ready for the first entry. To see the app with data, choose **Load sample data** when the app asks (three accounts, two weeks of entries dated from today). Without a Gemini key the voice assistant uses a built-in rule-based parser that handles short sentences such as "Lunch 200 cash" or "இந்த மாதம் எவ்வளவு செலவு?".
+The app starts **without any keys or a `.env` file**. It opens on a sign-in screen: type any 10-digit mobile number (or switch to email), and because nothing is set up yet to send codes the 6-digit code is shown right there; type it in (and your name the first time) and you are in. You get your own **book** with a default **Cash** account and 30 categories, ready for the first entry. To see the app with data, choose **Load sample data** when the app asks (three accounts, two weeks of entries dated from today). Without a Gemini key the voice assistant uses a built-in rule-based parser that handles short sentences such as "Lunch 200 cash" or "இந்த மாதம் எவ்வளவு செலவு?".
 
 Data is kept in a Docker volume between restarts. `docker compose down -v` wipes it, accounts included; the next start is empty again.
 
 ### Accounts, books and family sharing
 
-- **Sign in** with an email and a 6-digit code; you stay signed in for 90 days. There is no password.
+- **Sign in** with your mobile number and a 6-digit code texted to it, or with your email instead; you stay signed in for 90 days. There is no password.
 - **Books**: each person's data lives in a book. You can be in up to three books (ones you created or joined), and switch between them at the top of the app. Language and voice settings are your own for each book.
-- **Sharing**: an owner invites people by email, or with a family code several people can use. Roles: **Owner** (everything), **Member** (adds transactions, changes only their own), **Viewer** (looks and asks questions). Each transaction shows who added it.
+- **Sharing**: an owner invites people by mobile number or email, or with a family code several people can use. Roles: **Owner** (everything), **Member** (adds transactions, changes only their own), **Viewer** (looks and asks questions). Each transaction shows who added it.
 
 ### Transfers, loans and credit cards
 
@@ -32,9 +32,14 @@ Data is kept in a Docker volume between restarts. `docker compose down -v` wipes
 - **Loans with people** (Accounts › Loans): record money you lent or borrowed, with or without simple interest (a rate per month or per year), a due date and repayments. A repayment pays the interest due first, then the loan; only the interest counts as income or expense. A loan past its due date shows an **Overdue** badge.
 - **Credit cards**: set the bill date, payment due date, and optionally the interest a month and the late fee. Accounts and Home show the current bill, its minimum and "Due on …", and Overdue once the date has passed with the bill not fully paid. A bill not paid in full gets interest on the next bill date; less than the minimum paid gets the late fee.
 
-### Sending the login code by email
+### Sending the login code: SMS first, email as the alternative
 
-Without email settings the code is shown on the login screen, which is fine on your own machine but means anyone can sign in as any email. Before putting the app somewhere others can reach, copy `.env.example` to `.env` and fill in `SMTP_HOST`, `SMTP_USER` and `SMTP_PASSWORD` (for Gmail: `smtp.gmail.com`, the address, and an [app password](https://myaccount.google.com/apppasswords)). Codes are then emailed and no longer shown.
+With neither SMS nor email set up the code is shown on the login screen, which is fine on your own machine but means anyone can sign in as anyone. Before putting the app somewhere others can reach, copy `.env.example` to `.env` and fill in at least one way:
+
+- **SMS** (the default on the login screen): `MC_CUSTOMER_ID` and `MC_PASSWORD` from a [Message Central](https://messagecentral.com) account (its Verify Now service texts OTPs in India with no DLT paperwork and gives free test credits).
+- **Email**: `SMTP_HOST`, `SMTP_USER` and `SMTP_PASSWORD` (for Gmail: `smtp.gmail.com`, the address, and an [app password](https://myaccount.google.com/apppasswords)).
+
+A way whose keys are missing is simply not offered on the login screen (`GET /api/auth/methods`). On Render, set the same names under the service's Environment tab.
 
 ### With a Gemini key (long and mixed-language sentences)
 

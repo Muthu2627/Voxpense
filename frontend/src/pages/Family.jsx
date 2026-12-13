@@ -10,14 +10,20 @@ import useAutoClear from "../hooks/useAutoClear.js";
 import { useSession } from "../session/SessionContext.jsx";
 import { formatDate } from "../utils/date.js";
 import { errorMessage } from "../utils/errors.js";
+import { cleanPhone, formatPhone } from "../utils/phone.js";
 
 const ROLES = ["MEMBER", "VIEWER", "OWNER"];
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
+/** How a person or an invitation is shown: the number, nicely spaced, or the email. */
+const whoIs = (row) => (row.phone ? formatPhone(row.phone) : row.email || "");
+
 // Settings › Family sharing, for the open book, in three separate parts:
-//   1. Invite by email: one person, who accepts in the app.
+//   1. Invite one person, by mobile number or email: they sign in with it and accept
+//      in the app (an email invitation is emailed when the server can; nothing is
+//      texted for a number, the owner tells them).
 //   2. Family codes: codes several people can use, listed with copy and cancel.
-//   3. People: who is in the book ("Active") and who has been invited by email
+//   3. People: who is in the book ("Active") and who has been invited
 //      but has not answered yet ("Invited").
 // Inviting comes first, the lists below it. Parts 1 and 2 are for an Owner. They are kept apart, each with its own role
 // choice, because they are two different ways to let someone in.
@@ -31,9 +37,9 @@ export default function Family() {
   const [members, setMembers] = useState(null);
   const [invites, setInvites] = useState([]);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [emailRole, setEmailRole] = useState("MEMBER"); // role for the email invitation
+  const [personRole, setPersonRole] = useState("MEMBER"); // role for the personal invitation
   const [codeRole, setCodeRole] = useState("MEMBER"); // role for the next family code
-  const [email, setEmail] = useState("");
+  const [contact, setContact] = useState(""); // the number or email typed for a personal invitation
   const [errors, setErrors] = useState({});
   const [failure, setFailure] = useState("");
   const [message, setMessage] = useState("");
@@ -58,21 +64,30 @@ export default function Family() {
     setFailure("");
   };
 
-  async function invite(byEmail) {
+  /** { phone } or { email } from the contact box, or null when it is neither. */
+  function whoTyped() {
+    const typed = contact.trim();
+    if (typed.includes("@")) return EMAIL.test(typed) ? { email: typed.toLowerCase() } : null;
+    const number = cleanPhone(typed);
+    return number ? { phone: number } : null;
+  }
+
+  async function invite(onePerson) {
     reset();
-    const address = email.trim();
-    if (byEmail && !EMAIL.test(address)) {
-      setErrors({ email: t("family.needEmail") });
+    const who = onePerson ? whoTyped() : null;
+    if (onePerson && !who) {
+      setErrors({ contact: t("family.needContact") });
       return;
     }
-    setBusy(byEmail ? "email" : "code");
+    setBusy(onePerson ? "person" : "code");
     try {
-      const made = await createInvite(book.id, byEmail ? emailRole : codeRole, byEmail ? address : null);
-      setInvites((list) => [made, ...list.filter((i) => i.id !== made.id && !(byEmail && i.email === made.email))]);
-      setEmail("");
-      setMessage(byEmail ? t("family.invited", { email: made.email }) : t("family.codeReady"));
+      const made = await createInvite(book.id, onePerson ? personRole : codeRole, who);
+      const same = (i) => onePerson && ((made.phone && i.phone === made.phone) || (made.email && i.email === made.email));
+      setInvites((list) => [made, ...list.filter((i) => i.id !== made.id && !same(i))]);
+      setContact("");
+      setMessage(onePerson ? t("family.invited", { to: whoIs(made) }) : t("family.codeReady"));
     } catch (error) {
-      if (error.field === "email") setErrors({ email: errorMessage(error, "family.failed") });
+      if (error.field === "phone" || error.field === "email") setErrors({ contact: errorMessage(error, "family.failed") });
       else setFailure(errorMessage(error, "family.failed"));
     } finally {
       setBusy("");
@@ -127,10 +142,10 @@ export default function Family() {
   if (loadFailed) return <Alert kind="error">{t("family.loadFailed")}</Alert>;
   if (!members) return <PageLoader />;
 
-  const errorList = [errors.email, failure].filter(Boolean);
+  const errorList = [errors.contact, failure].filter(Boolean);
   const roleOptions = ROLES.map((value) => ({ value, label: t(`roles.${value}`) }));
-  const emailInvites = invites.filter((i) => i.email); // people invited, not joined yet
-  const codes = invites.filter((i) => !i.email); // family codes
+  const personInvites = invites.filter((i) => i.phone || i.email); // people invited, not joined yet
+  const codes = invites.filter((i) => !i.phone && !i.email); // family codes
 
   // "They join as": the role for an invitation, with what that role may do.
   function rolePicker(id, value, onChange) {
@@ -171,23 +186,23 @@ export default function Family() {
 
       {can.manage ? (
         <>
-          {/* ---------- 1. invite one person by email ---------- */}
+          {/* ---------- 1. invite one person, by mobile number or email ---------- */}
           <form className="card form" noValidate aria-labelledby="invite-title" onSubmit={(e) => { e.preventDefault(); invite(true); }}>
             <div>
-              <h2 id="invite-title">{t("family.emailTitle")}</h2>
-              <p className="muted small">{t("family.emailIntro")}</p>
+              <h2 id="invite-title">{t("family.personTitle")}</h2>
+              <p className="muted small">{t("family.personIntro")}</p>
             </div>
             <div className="field">
-              <label htmlFor="f-email">
-                {t("family.email")} <Required />
+              <label htmlFor="f-contact">
+                {t("family.contact")} <Required />
               </label>
-              <input id="f-email" className={errors.email ? "text-in invalid" : "text-in"} type="email" inputMode="email"
-                placeholder="name@example.com" value={email} aria-required="true" aria-invalid={Boolean(errors.email)}
-                onChange={(e) => { setEmail(e.target.value); reset(); }} />
+              <input id="f-contact" className={errors.contact ? "text-in invalid" : "text-in"} type="text" inputMode="email" autoComplete="off"
+                maxLength={254} placeholder="98765 43210 / name@example.com" value={contact} aria-required="true" aria-invalid={Boolean(errors.contact)}
+                onChange={(e) => { setContact(e.target.value); reset(); }} />
             </div>
-            {rolePicker("email-role", emailRole, setEmailRole)}
+            {rolePicker("person-role", personRole, setPersonRole)}
             <button type="submit" className="btn btn-primary" disabled={Boolean(busy)}>
-              {busy === "email" ? t("family.inviting") : t("family.inviteByEmail")}
+              {busy === "person" ? t("family.inviting") : t("family.inviteOne")}
             </button>
           </form>
 
@@ -262,7 +277,7 @@ export default function Family() {
                 <span className="acc-name">
                   {m.name} {m.is_you && <span className="badge">{t("family.you")}</span>}
                 </span>
-                <span className="acc-type">{m.email}</span>
+                <span className="acc-type">{whoIs(m)}</span>
               </span>
               <span className="row-actions">
                 {can.manage ? (
@@ -289,19 +304,19 @@ export default function Family() {
         {can.manage && (
           <>
             <h3 className="group-head" id="invited-title">
-              {t("family.invitedGroup")} <span className="badge">{emailInvites.length}</span>
+              {t("family.invitedGroup")} <span className="badge">{personInvites.length}</span>
             </h3>
-            {emailInvites.length === 0 ? (
+            {personInvites.length === 0 ? (
               <p className="empty">{t("family.noInvited")}</p>
             ) : (
               <ul className="acc-list" aria-labelledby="invited-title">
-                {emailInvites.map((i) => (
+                {personInvites.map((i) => (
                   <li key={i.id} className="acc-row plain invite-row">
                     <span className="avatar pending" aria-hidden="true">
-                      {i.email.charAt(0).toUpperCase()}
+                      {i.phone ? i.phone.slice(-2) : i.email.charAt(0).toUpperCase()}
                     </span>
                     <span className="acc-text">
-                      <span className="acc-name">{i.email}</span>
+                      <span className="acc-name">{whoIs(i)}</span>
                       <span className="acc-type">{t("family.waiting", { date: formatDate(i.expires_at.slice(0, 10)) })}</span>
                     </span>
                     <span className="row-actions">

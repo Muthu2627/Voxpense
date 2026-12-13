@@ -7,8 +7,8 @@
     GET/POST   /api/books/{id}/invites            open invitations; invite (owner)
     DELETE     /api/books/{id}/invites/{invite}   cancel one (owner)
     GET        /api/invites/{code}                what a code leads to
-    POST       /api/invites/accept {code}         join with a family code or an emailed code
-    POST       /api/invites/{id}/accept|decline   answer an invitation addressed to my email
+    POST       /api/invites/accept {code}         join with a family code
+    POST       /api/invites/{id}/accept|decline   answer an invitation addressed to my number or email
     GET/PATCH  /api/settings                      my settings in the current book
 
 Roles: an Owner does everything; a Member adds entries and changes only their own;
@@ -136,7 +136,7 @@ def list_members(book_id: int, user: User = Depends(current_user), db: Session =
     _membership(db, book_id, user.id)
     rows = db.scalars(select(BookMember).where(BookMember.book_id == book_id).order_by(BookMember.id)).all()
     return [
-        MemberOut(user_id=m.user_id, name=m.user.name, email=m.user.email, role=m.role, is_you=m.user_id == user.id)
+        MemberOut(user_id=m.user_id, name=m.user.name, phone=m.user.phone, email=m.user.email, role=m.role, is_you=m.user_id == user.id)
         for m in rows
     ]
 
@@ -208,28 +208,33 @@ def invite(
     book_id: int, body: InviteIn, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)
 ) -> InviteOut:
     member = _as_owner(db, book_id, user)
-    email = auth.clean_email(body.email) if body.email else None
-    if email:
+    login = body.login  # phone "+91..." / email lower case, or None for a family code (schemas.InviteIn)
+    if login:
+        field = "phone" if login.phone else "email"
         already = db.scalar(
-            select(BookMember.id).join(User, User.id == BookMember.user_id).where(BookMember.book_id == book_id, User.email == email)
+            select(BookMember.id).join(User, User.id == BookMember.user_id).where(BookMember.book_id == book_id, login.where(User))
         )
         if already is not None:
-            raise ApiError(409, "That person is already in this book.", "already_member", field="email")
+            raise ApiError(409, "That person is already in this book.", "already_member", field=field)
         # One open invitation per person per book: a new one replaces the old.
-        for old in db.scalars(select(Invite).where(Invite.book_id == book_id, Invite.email == email, Invite.closed_at.is_(None))):
+        for old in db.scalars(select(Invite).where(Invite.book_id == book_id, login.where(Invite), Invite.closed_at.is_(None))):
             old.closed_at = auth.now()
     row = Invite(
         book_id=book_id,
         role=body.role,
-        email=email,
+        **(login.fields() if login else {}),
         code=_new_code(db),
         invited_by=user.id,
         expires_at=auth.now() + timedelta(days=INVITE_DAYS),
     )
     db.add(row)
     db.commit()
-    if email:
-        mailer.send_invite(email, user.name, member.book.name, body.role.value, row.code, _join_link(request, row.code))
+    # An email invitation is emailed when email is set up (with a link to the app when its
+    # address is known). Nothing is texted for a number (Message Central only sends codes):
+    # the owner tells the person, who signs in with that number and finds the invitation
+    # waiting (GET /api/auth/me -> invites).
+    if login and login.email:
+        mailer.send_invite(login.email, user.name, member.book.name, body.role.value, row.code, _join_link(request, row.code))
     return invite_out(row)
 
 
@@ -244,12 +249,25 @@ def cancel_invite(book_id: int, invite_id: int, user: User = Depends(current_use
     return Response(status_code=204)
 
 
+def _personal(row: Invite) -> bool:
+    """For one person (by number or email), as opposed to a family code."""
+    return bool(row.phone or row.email)
+
+
+def _is_for(row: Invite, user: User) -> bool:
+    if row.phone:
+        return row.phone == user.phone
+    if row.email:
+        return row.email == user.email
+    return True  # a family code is for anyone who has it
+
+
 def _join(db: Session, user: User, row: Invite, settings: BookSettingsPatch | None) -> MeOut:
-    if row.email and row.email != user.email:
-        raise ApiError(403, "This invitation is for another email address.", "invite_invalid")
+    if not _is_for(row, user):
+        raise ApiError(403, "This invitation is for another mobile number or email.", "invite_invalid")
     books.join_book(db, user, row.book_id, row.role, _device(settings))
     row.uses += 1
-    if row.email:  # for one person: used up. A family code stays open for the next person.
+    if _personal(row):  # for one person: used up. A family code stays open for the next person.
         row.closed_at = auth.now()
     db.commit()
     return me_out(db, user)
@@ -274,13 +292,13 @@ def preview_invite(code: str, user: User = Depends(current_user), db: Session = 
 def accept_invite(
     invite_id: int, body: InviteAnswerIn | None = None, user: User = Depends(current_user), db: Session = Depends(get_db)
 ) -> MeOut:
-    row = _open_invite(db, Invite.id == invite_id, Invite.email == user.email)
+    row = _open_invite(db, Invite.id == invite_id, auth.login_of(user).where(Invite))
     return _join(db, user, row, body.settings if body else None)
 
 
 @router.post("/invites/{invite_id}/decline", response_model=MeOut)
 def decline_invite(invite_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)) -> MeOut:
-    row = _open_invite(db, Invite.id == invite_id, Invite.email == user.email)
+    row = _open_invite(db, Invite.id == invite_id, auth.login_of(user).where(Invite))
     row.closed_at = auth.now()
     db.commit()
     return me_out(db, user)
